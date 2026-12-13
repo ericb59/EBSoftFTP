@@ -16,7 +16,7 @@
     "pack:win": "node scripts/bump.js && npm run win",
     "release": "node scripts/bump.js && npm run mac && npm run dmg && npm run win",
     "dist": "npm run pack",
-    "dmg": "electron-builder --mac dmg --arm64 --prepackaged dist/mac-arm64/EBSoftFTP.app && codesign --verify --deep dist/mac-arm64/EBSoftFTP.app",
+    "dmg": "node scripts/dmg.js",
     "site": "node scripts/site.js"
   },
   "dependencies": {
