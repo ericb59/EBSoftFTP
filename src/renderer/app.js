@@ -615,7 +615,7 @@
     const b = (act, ic, title, on) => '<button class="ib' + (on ? ' on' : '') + '" data-act="' + act + '" title="' + title + '">' + icon(ic, 16) + '</button>';
     const src = !isR && !twin(t);
     let h = '<div class="pane-head"><div class="who' + (isLoc(pane) || src ? ' can' : '') + '"' + (src ? ' data-act="places" title="' + T('Source : ce poste ou un site enregistré') + '"' : isLoc(pane) ? T(' data-act="places" title="Emplacements"') : '') + '>' + (src ? '<small class="src">' + T('Source') + '</small>' : '') + icon(far ? 'server' : 'laptop', 14) + '<span>' + esc(twin(t) ? (pane.path === '/' ? HERE() : pbase(pane.path) || HERE()) : far ? srv(pane).label : HERE()) + '</span>' + (far ? '<i class="proto">' + PROTO[srv(pane).session.protocol] + '</i>' : '') + (src ? icon('chev', 12) : '') + '</div><span class="sp"></span>' +
-      b('up', 'up', T('Dossier parent (⌫)')) + b('home', 'home', T('Dossier de départ')) + (isLoc(pane) ? b('places', 'pin', T('Emplacements : Bureau, Documents, disques…')) : '') + b('refresh', 'refresh', T('Actualiser (⌘R)')) +
+      b('up', 'up', T('Dossier parent (⌫)')) + b('home', 'home', T('Dossier de départ')) + b('refresh', 'refresh', T('Actualiser (⌘R)')) +
       b('fav', 'star', T('Favoris'), favs.includes(pane.path)) + b('mkdir', 'folderPlus', T('Nouveau dossier')) + b('rename', 'edit', T('Renommer la sélection (F2)')) + b('delete', 'trash', far ? T('Supprimer la sélection du serveur') : T('Mettre la sélection à la Corbeille')) +
       (isR && !twin(t) ? b('pick', 'upload', T('Envoyer des fichiers ou dossiers…')) : '') + (isR ?  (t.session.canTerminal ? b('term', 'terminal', T('Terminal dans ce dossier (⌘T)')) : '') : '') +
       b('view', pane.view === 'list' ? 'grid' : 'list', pane.view === 'list' ? T('Vue en icônes') : T('Vue en liste')) +
@@ -626,7 +626,7 @@
     if (pane.editPath) h += '<input class="path-input" value="' + esc(isLoc(pane) ? disp(pane.path) : pane.path) + '" spellcheck="false">';
     else {
       const segs = pane.path.split('/').filter(Boolean); let acc = '';
-      let c = '<span class="crumb' + (segs.length ? '' : ' last') + '" data-path="/">' + icon(isR || ln ? 'server' : 'laptop', 13) + '</span>';
+      let c = '<span class="crumb-edit" title="' + T('Saisir un chemin') + '">' + icon(isR || ln ? 'server' : 'laptop', 13) + '</span>';
       segs.forEach((s, i) => { acc += '/' + s; c += '<span class="crumb-sep">›</span><span class="crumb' + (i === segs.length - 1 ? ' last' : '') + '" data-path="' + esc(acc) + '">' + esc(s) + '</span>'; });
       h += T('<div class="crumbs" title="Cliquer pour saisir un chemin"><div class="crumbs-in">') + c + '</div></div>';
     }
@@ -1345,7 +1345,8 @@
     }
     const pane = paneOf(e.target); if (!pane) return;
     const a = e.target.closest('[data-act]'); if (a) return paneAct(pane, a.dataset.act, a);
-    const cr = e.target.closest('.crumb'); if (cr) return load(pane, cr.dataset.path);
+    // l'icône de début et le « … » d'un chemin replié ouvrent la saisie manuelle
+    const cr = e.target.closest('.crumb'); if (cr && cr.dataset.path) return load(pane, cr.dataset.path);
     if (e.target.closest('.crumbs')) { pane.editPath = true; return renderPane(pane); }
     const so = e.target.closest('[data-sort]');
     if (so) { const k = so.dataset.sort; pane.sort = { key: k, dir: pane.sort.key === k ? -pane.sort.dir : 1 }; return renderPane(pane); }

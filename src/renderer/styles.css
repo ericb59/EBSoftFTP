@@ -607,3 +607,7 @@ body.has-update .side-foot .ver::after { content: ""; position: absolute; right:
 
 /* ------------------------------------------------- menu plus haut que la fenêtre : il défile */
 #menu { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+
+/* ------------------------------------------------- début du chemin : ouvre la saisie manuelle */
+.crumb-edit { height: 22px; padding: 0 8px; border-radius: 7px; background: var(--card-3); color: var(--muted); display: inline-flex; align-items: center; cursor: text; flex: none; }
+.crumb-edit:hover { background: var(--accent-soft); color: var(--accent); }

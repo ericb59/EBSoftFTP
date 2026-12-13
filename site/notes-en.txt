@@ -1,1 +1,1 @@
-Long menus now scroll instead of running off the window, Source menu in the left column (this computer or a saved site), macOS system files left out of uploads, restart offered when changing language.
+The icon at the start of the path opens manual path entry, Places button removed (everything is in the Source menu), long menus now scroll, macOS system files left out of uploads.

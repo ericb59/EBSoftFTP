@@ -1,1 +1,1 @@
-Menus longs qui défilent au lieu de dépasser de la fenêtre, menu Source dans la colonne de gauche (ce poste ou un site enregistré), fichiers système de macOS écartés des envois, redémarrage proposé au changement de langue.
+L'icône au début du chemin ouvre la saisie manuelle du chemin, bouton Emplacements retiré (tout est dans le menu Source), menus longs qui défilent, fichiers système de macOS écartés des envois.
