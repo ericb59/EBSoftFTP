@@ -195,10 +195,12 @@
       if (it.head) return '<div class="mhead">' + esc(it.head) + '</div>';
       return '<div class="mi' + (it.danger ? ' danger' : '') + (it.off ? ' off' : '') + '" data-i="' + i + '">' + icon(it.icon || 'chev', 16) + '<span>' + esc(it.label) + '</span>' + (it.kbd ? '<kbd>' + esc(kb(it.kbd)) + '</kbd>' : '') + '</div>';
     }).join('');
+    // Un menu plus haut que la fenêtre est borné à sa hauteur et défile
+    m.style.maxHeight = Math.max(120, innerHeight - 16) + 'px'; m.scrollTop = 0;
     m.classList.add('show');
-    const r = m.getBoundingClientRect();
-    m.style.left = Math.max(6, Math.min(x, innerWidth - r.width - 8)) + 'px';
-    m.style.top = Math.max(6, Math.min(y, innerHeight - r.height - 8)) + 'px';
+    // offsetWidth / offsetHeight : la taille réelle, sans l'effet d'échelle de l'animation d'ouverture
+    m.style.left = Math.max(6, Math.min(x, innerWidth - m.offsetWidth - 8)) + 'px';
+    m.style.top = Math.max(6, Math.min(y, innerHeight - m.offsetHeight - 8)) + 'px';
     m.onclick = (e) => { const el = e.target.closest('.mi'); if (!el) return; hideMenu(); const it = items[+el.dataset.i]; if (it && it.fn) it.fn(); };
   }
   function hideMenu() { $('#menu').classList.remove('show'); }
