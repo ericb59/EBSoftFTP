@@ -9,7 +9,7 @@ const { Store } = require('./store');
 const { execFile, spawn } = require('child_process');
 const { createAdapter, SftpAdapter, FsAdapter, LocalAdapter, vin, vout, WIN } = require('./adapters');
 const px = path.posix;
-const { TransferManager, compareDirs } = require('./transfers');
+const { TransferManager, compareDirs, skipName } = require('./transfers');
 const i18n = require('../shared/i18n');
 const confFile = require('./backup');
 const T = i18n.T;
@@ -162,7 +162,9 @@ function registerIpc() {
       } catch (e) { resolve(null); }
     });
   }));
-  handle('i18n:set', (l) => { const v = l === 'fr' || l === 'en' ? l : 'auto'; store.setPref('lang', v); i18n.setLang(i18n.pick(v, app.getPreferredSystemLanguages())); buildMenu(); return i18n.lang; });
+  // later : la préférence est enregistrée, la langue affichée ne change qu'au prochain lancement
+  handle('i18n:set', (l, later) => { const v = l === 'fr' || l === 'en' ? l : 'auto'; store.setPref('lang', v); if (!later) { i18n.setLang(i18n.pick(v, app.getPreferredSystemLanguages())); buildMenu(); } return i18n.lang; });
+  handle('app:restart', () => { setTimeout(() => { app.relaunch(); app.exit(0); }, 150); });
   handle('prefs:get', (k) => store.getPref(k));
   handle('prefs:set', (k, v) => store.setPref(k, v));
   handle('theme:set', (mode) => { nativeTheme.themeSource = mode === 'light' || mode === 'dark' ? mode : 'system'; store.setPref('theme', mode); });
@@ -592,7 +594,7 @@ function registerIpc() {
   const ignored = (rel) => {
     const parts = rel.split('/'), name = parts[parts.length - 1];
     if (parts.some((x) => x === '.git' || x === 'node_modules' || x === '.svn' || x === '.idea')) return true;
-    return name === '.DS_Store' || name === 'Thumbs.db' || name === '4913' || /(~|\.ebpart|\.swp|\.swx|\.tmp|\.crdownload)$/.test(name) || /^(\.#|#|\.~)/.test(name) || /^\.goutputstream/.test(name);
+    return skipName(name) || name === '4913' || /(~|\.ebpart|\.swp|\.swx|\.tmp|\.crdownload)$/.test(name) || /^(\.#|#|\.~)/.test(name) || /^\.goutputstream/.test(name);
   };
   handle('watch:start', (sid, localDir, remoteDir) => {
     const s = sessions.get(sid);

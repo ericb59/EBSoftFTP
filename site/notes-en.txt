@@ -1,1 +1,1 @@
-Named, reorderable favourites, export and import of sites and favourites (Settings → Backup), a server in each column, new Ochre theme background.
+Source menu in the left column (this computer or a saved site), macOS system files left out of uploads, restart offered when changing language, named favourites, export and import of sites.

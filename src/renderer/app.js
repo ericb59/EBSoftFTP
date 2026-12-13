@@ -381,13 +381,7 @@
     if (t === tab()) renderMain();
     load(t.local);
   }
-  function linkMenu(pane, x, y) {
-    const t = pane.tab, items = [{ head: T('Afficher un serveur dans cette colonne') }];
-    if (t.left) items.push({ label: T('Revenir à ') + HERE().toLowerCase(), icon: 'laptop', fn: () => unlinkLeft(t) }, '-');
-    S.sites.filter((x) => x.protocol !== 'ssh').forEach((x) => items.push({ label: x.name || x.host, icon: 'server', fn: () => linkLeft(t, x) }));
-    if (!S.sites.length) items.push({ label: T('Enregistrez d\'abord un site (Nouveau site).'), icon: 'server', fn: () => {} });
-    showMenu(x, y, items);
-  }
+
 
   async function openSession(payload, site) {
     const t = { id: uid(), label: site.name || site.host, color: site.color || COLORS[0], site: site.id ? site : null, host: site.host, focus: 'remote', session: null, term: null };
@@ -617,12 +611,13 @@
     el.classList.toggle('focus', t.focus === pane.side);
     const favs = S.bookmarks[favKey(pane)] || [];
     const b = (act, ic, title, on) => '<button class="ib' + (on ? ' on' : '') + '" data-act="' + act + '" title="' + title + '">' + icon(ic, 16) + '</button>';
-    let h = '<div class="pane-head"><div class="who' + (isLoc(pane) ? ' can' : '') + '"' + (isLoc(pane) ? T(' data-act="places" title="Emplacements"') : '') + '>' + icon(far ? 'server' : 'laptop', 14) + '<span>' + esc(twin(t) ? (pane.path === '/' ? HERE() : pbase(pane.path) || HERE()) : far ? srv(pane).label : HERE()) + '</span>' + (far ? '<i class="proto">' + PROTO[srv(pane).session.protocol] + '</i>' : '') + '</div><span class="sp"></span>' +
+    const src = !isR && !twin(t);
+    let h = '<div class="pane-head"><div class="who' + (isLoc(pane) || src ? ' can' : '') + '"' + (src ? ' data-act="places" title="' + T('Source : ce poste ou un site enregistré') + '"' : isLoc(pane) ? T(' data-act="places" title="Emplacements"') : '') + '>' + (src ? '<small class="src">' + T('Source') + '</small>' : '') + icon(far ? 'server' : 'laptop', 14) + '<span>' + esc(twin(t) ? (pane.path === '/' ? HERE() : pbase(pane.path) || HERE()) : far ? srv(pane).label : HERE()) + '</span>' + (far ? '<i class="proto">' + PROTO[srv(pane).session.protocol] + '</i>' : '') + (src ? icon('chev', 12) : '') + '</div><span class="sp"></span>' +
       b('up', 'up', T('Dossier parent (⌫)')) + b('home', 'home', T('Dossier de départ')) + (isLoc(pane) ? b('places', 'pin', T('Emplacements : Bureau, Documents, disques…')) : '') + b('refresh', 'refresh', T('Actualiser (⌘R)')) +
       b('fav', 'star', T('Favoris'), favs.includes(pane.path)) + b('mkdir', 'folderPlus', T('Nouveau dossier')) + b('rename', 'edit', T('Renommer la sélection (F2)')) + b('delete', 'trash', far ? T('Supprimer la sélection du serveur') : T('Mettre la sélection à la Corbeille')) +
       (isR && !twin(t) ? b('pick', 'upload', T('Envoyer des fichiers ou dossiers…')) : '') + (isR ?  (t.session.canTerminal ? b('term', 'terminal', T('Terminal dans ce dossier (⌘T)')) : '') : '') +
       b('view', pane.view === 'list' ? 'grid' : 'list', pane.view === 'list' ? T('Vue en icônes') : T('Vue en liste')) +
-      (!isR && !twin(t) ? (ln ? '<button class="ib off" data-act="unlink" title="' + T('Revenir à ') + HERE().toLowerCase() + '">' + icon('power', 16) + '</button>' : b('link', 'server', T('Afficher un serveur dans cette colonne'))) : '') +
+      (!isR && !twin(t) ? (ln ? '<button class="ib off" data-act="unlink" title="' + T('Revenir à ') + HERE().toLowerCase() + '">' + icon('power', 16) + '</button>' : '') : '') +
       (isR ? '<button class="ib off" data-act="disconnect" title="' + (twin(t) ? T('Fermer la copie locale') : T('Se déconnecter de ') + esc(t.label)) + '">' + icon('power', 16) + '</button>' : '') + '</div>';
     // chemin
     h += '<div class="pathbar">';
@@ -943,7 +938,7 @@
   function settingsModal() {
     if ($('.modal.settings')) return;
     const c = Object.assign({ maxConn: 3, limitUp: 0, limitDown: 0 }, S.xcfg);
-    const st = { lang: S.info.langPref || 'auto', theme: S.theme, layout: S.layout, hidden: S.hidden, ext: S.extEditor, skin: S.skin || 'aurore', zoom: S.zoom || 1, accent: S.accent || '', bg: S.bg || 'waves', sound: S.fx.sound, anim: S.fx.anim, notify: S.fx.notify, backup: !!c.backup };
+    const st = { lang: S.info.langPref || 'auto', theme: S.theme, layout: S.layout, hidden: S.hidden, ext: S.extEditor, skin: S.skin || 'aurore', zoom: S.zoom || 1, accent: S.accent || '', bg: S.bg || 'waves', sound: S.fx.sound, anim: S.fx.anim, notify: S.fx.notify, backup: !!c.backup, skipDot: c.skipDot || 'system' };
     const chk = (k, label) => '<label class="check"><input type="checkbox" data-flag="' + k + '"' + (st[k] ? ' checked' : '') + '>' + label + '</label>';
     const seg = (key, opts, cur) => '<div class="seg" data-seg="' + key + '">' + opts.map((o) => '<button type="button" data-v="' + o[0] + '" class="' + (String(cur) === String(o[0]) ? 'on' : '') + '">' + (o[2] ? icon(o[2], 14) : '') + o[1] + '</button>').join('') + '</div>';
     const extLabel = () => (st.ext ? esc(pbase(st.ext).replace(/\.(app|exe)$/i, '')) : T('Application par défaut du système'));
@@ -966,6 +961,7 @@
       T('<div class="field s3"><label>Limite d\'envoi (Ko/s)</label><input class="in mono" data-k="limitUp" inputmode="numeric" value="') + (c.limitUp || '') + T('" placeholder="illimité"></div>') +
       T('<div class="field s3"><label>Limite de téléchargement (Ko/s)</label><input class="in mono" data-k="limitDown" inputmode="numeric" value="') + (c.limitDown || '') + T('" placeholder="illimité"></div>') +
       T('<div class="field"><small>Avec une limite de débit, les transferts SFTP passent en mode séquentiel.</small></div>') +
+      '<div class="field"><label>' + T('Fichiers cachés dans les dossiers envoyés') + '</label>' + seg('skipDot', [['system', T('Ignorer les fichiers système')], ['all', T('Ignorer tous les « .nom »')], ['none', T('Tout envoyer')]], st.skipDot) + '<small>' + T('Fichiers système : .DS_Store, ._nom, .Spotlight-V100, Thumbs.db… Le deuxième choix écarte aussi .htaccess et .env. Un fichier que vous sélectionnez vous-même est toujours envoyé.') + '</small></div>' +
       '<div class="field">' + chk('backup', T('Garder une copie du fichier distant avant de l\'écraser')) + T('<small>Copie datée sur ce poste (10 dernières versions, fichiers jusqu\'à 50 Mo). Clic droit sur un fichier du serveur → « Versions sauvegardées… » pour restaurer. Chaque envoi est un peu plus long.</small></div></div>') +
       T('<h3 class="set-h">Fin de transfert</h3><div class="form"><div class="field">') + chk('sound', T('Jouer un son')) + '</div><div class="field">' + chk('anim', T('Animation de confettis')) + '</div><div class="field">' + chk('notify', T('Notification système si la fenêtre n\'est pas au premier plan')) + '</div>' +
       T('<div class="field"><button type="button" class="btn sm" data-tryfx>Essayer</button></div></div>') +
@@ -990,13 +986,12 @@
       $$('[data-k]', layer).forEach((i) => { c[i.dataset.k] = Math.max(0, parseInt(i.value, 10) || 0); });
       popLayer(layer);
       try {
-        c.backup = !!st.backup;
+        c.backup = !!st.backup; c.skipDot = st.skipDot;
         S.xcfg = c; await call('xfer:config', c);
         S.fx = { sound: !!st.sound, anim: !!st.anim, notify: !!st.notify }; savePref('fx', S.fx);
         if (st.accent !== (S.accent || '')) { S.accent = st.accent; savePref('accent', S.accent); }
         if (st.bg !== (S.bg || 'waves')) { S.bg = st.bg; savePref('bg', S.bg); }
         applyAccent();
-        if (st.lang !== (S.info.langPref || 'auto')) { await call('i18n:set', st.lang); return location.reload(); } // l'interface se recharge dans la nouvelle langue
         if (st.ext !== S.extEditor) { S.extEditor = st.ext; savePref('extEditor', st.ext); }
         if (st.theme !== S.theme) { S.theme = st.theme; await call('theme:set', S.theme); }
         if (st.skin !== (S.skin || 'aurore')) { S.skin = st.skin; savePref('skin', S.skin); }
@@ -1006,6 +1001,13 @@
         if (st.layout !== S.layout) { S.layout = st.layout; savePref('layout', S.layout); }
         renderSidebar(); renderTopbar(); const t = tab(); if (t && t.session) renderMain();
         toast(T('Réglages appliqués'), 'ok');
+        if (st.lang !== (S.info.langPref || 'auto')) {
+          // Les textes sont posés au lancement : changer de langue demande de relancer l'application
+          const busy = S.tabs.some((x) => x.session);
+          const r = await confirmBox({ title: T('Redémarrer pour changer de langue ?'), text: T('EBSoftFTP doit redémarrer pour afficher l\'interface dans la nouvelle langue.') + (busy ? ' ' + T('Les connexions ouvertes seront fermées et les transferts en cours arrêtés.') : '') + ' · Restart to switch language.', ok: T('Redémarrer'), alt: T('Plus tard') });
+          if (r === 'ok') { await call('i18n:set', st.lang); await call('app:restart'); }
+          else if (r === 'alt') { await call('i18n:set', st.lang, true); S.info.langPref = st.lang; toast(T('La nouvelle langue sera utilisée au prochain lancement.'), ''); }
+        }
       } catch (x) { fail(x); }
     });
   }
@@ -1132,10 +1134,24 @@
     const ORDER = [T('Dossiers'), T('Stockages cloud')];
     const list = (await call('local:places').catch(() => [])).map((p, i) => [p, i]).sort((a, b) => { const x = ORDER.indexOf(a[0].group), y = ORDER.indexOf(b[0].group); return ((x < 0 ? 9 : x) - (y < 0 ? 9 : y)) || (a[1] - b[1]); }).map((x) => x[0]);
     const items = []; let g = '';
+    const t = pane.tab, src = pane.side === 'local' && !twin(t);
+    // Colonne source : ce poste, ou l'un des sites enregistrés (copie de serveur à serveur)
+    const sites = () => {
+      const l = S.sites.filter((x) => x.protocol !== 'ssh' && !(t.left && t.left.site && t.left.site.id === x.id));
+      if (!l.length) return;
+      items.push('-', { head: T('Sites enregistrés') });
+      l.forEach((x) => items.push({ label: x.name || x.host, icon: 'server', fn: () => linkLeft(t, x) }));
+    };
+    if (src && t.left) {
+      items.push({ head: T('Source') }, { label: HERE(), icon: 'laptop', fn: () => unlinkLeft(t) });
+      sites();
+      return showMenu(x, y, items);
+    }
     const favs = S.bookmarks[favKey(pane)] || [];
     if (favs.length) { items.push({ head: T('Mes favoris') }); favs.forEach((f) => items.push({ label: favName(favKey(pane), f) || pbase(f) || disp(f), icon: 'star', fn: () => load(pane, f) })); items.push('-'); }
     list.forEach((p) => { if (p.group !== g) { if (g) items.push('-'); g = p.group; items.push({ head: g }); } items.push({ label: p.label, icon: p.icon, fn: () => load(pane, p.path) }); });
     items.push('-', { label: T('Choisir un dossier…'), icon: 'search', fn: () => call('dialog:pick', { dirs: true, defaultPath: pane.path }).then((r) => { if (r.length) load(pane, r[0].path); }) });
+    if (src) sites();
     showMenu(x, y, items);
   }
   async function actDelete(pane, ents) {
@@ -1251,7 +1267,6 @@
       case 'places': { const r = el.getBoundingClientRect(); placesMenu(pane, r.left, r.bottom + 6); break; }
       case 'disconnect': closeTab(t.id); break;
       case 'home': load(pane, isLoc(pane) ? S.info.home : srv(pane).session.home); break;
-      case 'link': { const r = el.getBoundingClientRect(); linkMenu(pane, r.left, r.bottom + 6); break; }
       case 'unlink': unlinkLeft(t); break;
       case 'refresh': load(pane); break;
       case 'mkdir': actMkdir(pane, false); break;

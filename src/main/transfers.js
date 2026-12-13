@@ -19,7 +19,11 @@ function backupDirFor(root, session, remote) {
   const key = crypto.createHash('sha1').update([c.protocol, c.host, c.port, c.user, c.share, remote].join('|')).digest('hex').slice(0, 20);
   return path.join(root, key);
 }
-const SKIP = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini']);
+const SKIP = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini', '.Spotlight-V100', '.Trashes', '.fseventsd', '.TemporaryItems', '.AppleDouble', '.DocumentRevisions-V100', '.localized', '__MACOSX']);
+// Fichiers laissés de côté dans les dossiers envoyés ou comparés. Un fichier choisi lui-même par l'utilisateur part toujours.
+//   system : fichiers de service de macOS et de Windows (.DS_Store, ._nom, Thumbs.db…) ; all : tout nom commençant par un point ; none : rien
+let skipMode = 'system';
+const skipName = (n) => skipMode !== 'none' && (SKIP.has(n) || n.startsWith('._') || (skipMode === 'all' && n.startsWith('.')));
 
 // Limiteur partagé par tous les transferts d'un même sens (octets par seconde, 0 = illimité).
 class Limiter {
@@ -60,6 +64,7 @@ class TransferManager {
     this.limDown.rate = Math.max(0, Number(c.limitDown) || 0) * 1000;
     this.limUp.next = this.limDown.next = 0;
     this.backup = !!c.backup;
+    skipMode = ['none', 'all'].includes(c.skipDot) ? c.skipDot : 'system';
     this.pump();
   }
 
@@ -255,7 +260,7 @@ class TransferManager {
       await mk(a, remote);
       const names = await fsp.readdir(local);
       for (const n of names) {
-        if (SKIP.has(n)) continue;
+        if (skipName(n)) continue;
         const lp = path.join(local, n);
         let st; try { st = await fsp.stat(lp); } catch (e) { continue; }
         if (st.isDirectory()) await walkUp(lp, px.join(remote, n));
@@ -345,14 +350,14 @@ async function compareDirs(adapter, localRoot, remoteRoot, opts) {
     const res = new Map();
     let names; try { names = await fsp.readdir(dir); } catch (e) { return res; }
     for (const n of names) {
-      if (SKIP.has(n)) continue;
+      if (skipName(n)) continue;
       try { const st = await fsp.stat(path.join(dir, n)); res.set(n, { type: st.isDirectory() ? 'd' : 'f', size: st.size, mtime: st.mtimeMs }); } catch (e) {}
     }
     return res;
   };
   const remoteList = async (dir) => {
     const res = new Map();
-    for (const it of await adapter.list(dir)) { if (!SKIP.has(it.name)) res.set(it.name, it); }
+    for (const it of await adapter.list(dir)) { if (!skipName(it.name)) res.set(it.name, it); }
     return res;
   };
 
@@ -387,4 +392,4 @@ async function compareDirs(adapter, localRoot, remoteRoot, opts) {
   return { items: out, same };
 }
 
-module.exports = { TransferManager, compareDirs, backupDirFor };
+module.exports = { TransferManager, compareDirs, backupDirFor, skipName };
