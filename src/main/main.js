@@ -236,7 +236,7 @@ function registerIpc() {
     const base = new URL(updateUrl());
     let url = '';
     // le lien doit rester sur le site des mises à jour
-    if (pkg && pkg.file && /^[\w.-]+$/.test(pkg.file)) url = new URL(pkg.file, base).href;
+    if (pkg && pkg.file && /^[\w-][\w.-]*(\/[\w-][\w.-]*)*$/.test(pkg.file)) url = new URL(pkg.file, base).href;
     return { current: BUILD.version, latest: d.version, newer: newer(d.version, BUILD.version) && !!url, url, size: (pkg && pkg.size) || 0, date: d.date || '', notes: String(d.notes || '').slice(0, 4000), notesEn: String(d.notes_en || '').slice(0, 4000), page: UPDATE_BASE };
   });
   handle('update:open', (url) => {

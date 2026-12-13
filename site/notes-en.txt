@@ -1,1 +1,1 @@
-Ochre theme, English interface, update check, swappable columns, wider dialogs.
+A server in each column to copy from one host to another, swappable columns, new Ochre theme background, English interface, update check.

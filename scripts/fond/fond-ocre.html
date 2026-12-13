@@ -1,0 +1,47 @@
+<!DOCTYPE html><html><body style="margin:0;background:#120705"><canvas id="c" width="2560" height="1600" style="width:2560px;height:1600px;display:block"></canvas><script>
+// Fond Ocre d'EBSoftFTP : des dunes sombres et, au-dessus, des faisceaux de fichiers qui voyagent d'un bord à l'autre.
+const c = document.getElementById('c'), g = c.getContext('2d'), W = 2560, H = 1600;
+let seed = 20261213; const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
+let bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#0f0604'); bg.addColorStop(.55, '#1d0c07'); bg.addColorStop(1, '#3a170c');
+g.fillStyle = bg; g.fillRect(0, 0, W, H);
+// lueurs
+const glow = (x, y, r, col) => { const q = g.createRadialGradient(x, y, 0, x, y, r); q.addColorStop(0, col); q.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = q; g.fillRect(0, 0, W, H); };
+glow(W * .78, H * .96, 1300, 'rgba(232,116,74,.34)'); glow(W * .12, H * .82, 900, 'rgba(207,79,49,.22)'); glow(W * .5, H * .05, 900, 'rgba(255,177,133,.05)');
+// faisceaux : des courbes presque parallèles, de gauche à droite, avec des « paquets » qui les parcourent
+const bez = (p, t) => { const u = 1 - t; return [u*u*u*p[0]+3*u*u*t*p[2]+3*u*t*t*p[4]+t*t*t*p[6], u*u*u*p[1]+3*u*u*t*p[3]+3*u*t*t*p[5]+t*t*t*p[7]]; };
+g.lineCap = 'round';
+for (const [y0, y1, n, spread, a] of [[H*.30, H*.52, 26, 150, .30], [H*.62, H*.36, 22, 120, .22], [H*.18, H*.26, 14, 70, .14]]) {
+  for (let i = 0; i < n; i++) {
+    const k = (i / (n - 1) - .5), o = k * spread, wob = (rnd() - .5) * 60;
+    const p = [-80, y0 + o * 1.6, W * .32, y0 + o * .25 - 260 + wob, W * .66, y1 + o * .25 + 260 - wob, W + 80, y1 + o * 1.6];
+    const lg = g.createLinearGradient(0, 0, W, 0); const al = a * (1 - Math.abs(k) * 1.3);
+    lg.addColorStop(0, 'rgba(232,116,74,0)'); lg.addColorStop(.3, 'rgba(232,116,74,' + al + ')'); lg.addColorStop(.7, 'rgba(255,177,133,' + al + ')'); lg.addColorStop(1, 'rgba(255,177,133,0)');
+    g.strokeStyle = lg; g.lineWidth = 1.2 + rnd() * 1.6;
+    g.beginPath(); g.moveTo(p[0], p[1]); g.bezierCurveTo(p[2], p[3], p[4], p[5], p[6], p[7]); g.stroke();
+    // paquets : petits traits lumineux le long de la courbe
+    const m = 1 + Math.floor(rnd() * 3);
+    for (let j = 0; j < m; j++) {
+      const t0 = .12 + rnd() * .76, len = .012 + rnd() * .03;
+      g.strokeStyle = 'rgba(255,214,186,' + (.35 + rnd() * .5) * (al / a + .2) + ')'; g.lineWidth = 2.6 + rnd() * 2.2;
+      g.shadowColor = 'rgba(255,150,100,.9)'; g.shadowBlur = 18;
+      g.beginPath(); for (let s = 0; s <= 8; s++) { const q = bez(p, t0 + len * s / 8); s ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); } g.stroke();
+      g.shadowBlur = 0;
+    }
+  }
+}
+// dunes : cinq crêtes superposées, la plus proche la plus sombre
+for (let d = 0; d < 5; d++) {
+  const base = H * (.70 + d * .065), amp = 46 + d * 12, ph = rnd() * 6.28, f = .0016 + rnd() * .0012;
+  const y = (x) => base + Math.sin(x * f + ph) * amp + Math.sin(x * f * 2.7 + ph * 1.7) * amp * .28;
+  g.beginPath(); g.moveTo(0, H); for (let x = 0; x <= W; x += 8) g.lineTo(x, y(x)); g.lineTo(W, H); g.closePath();
+  const dg = g.createLinearGradient(0, base - amp, 0, H); const l = 1 - d / 5;
+  dg.addColorStop(0, 'rgba(' + Math.round(70 + 70 * l) + ',' + Math.round(26 + 24 * l) + ',' + Math.round(14 + 10 * l) + ',.82)'); dg.addColorStop(1, 'rgba(18,7,5,.95)');
+  g.fillStyle = dg; g.fill();
+  g.beginPath(); for (let x = 0; x <= W; x += 8) x ? g.lineTo(x, y(x)) : g.moveTo(x, y(x));
+  g.strokeStyle = 'rgba(255,177,133,' + (.26 - d * .035) + ')'; g.lineWidth = 1.6; g.stroke();
+}
+// poussière
+for (let i = 0; i < 420; i++) { const x = rnd() * W, y2 = rnd() * H * .72, r = rnd() * 1.5 + .3; g.fillStyle = 'rgba(255,200,170,' + (rnd() * .32) + ')'; g.beginPath(); g.arc(x, y2, r, 0, 6.3); g.fill(); }
+// grain léger, pour éviter les bandes dans les dégradés
+const im = g.getImageData(0, 0, W, H), dta = im.data; for (let i = 0; i < dta.length; i += 4) { const n = (rnd() - .5) * 9; dta[i] += n; dta[i+1] += n; dta[i+2] += n; } g.putImageData(im, 0, 0);
+</script></body></html>

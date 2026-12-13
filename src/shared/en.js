@@ -647,5 +647,11 @@
  "Fichier de plus de 5 To : S3 ne l'accepte pas.": "File larger than 5 TB: S3 does not accept it.",
  "Le stockage n'a pas ouvert l'envoi en plusieurs parties.": "The storage did not open the multipart upload.",
  "Chiffrement indisponible : impossible d'enregistrer le mot de passe.": "Encryption unavailable: the password cannot be saved.",
- "Inverser les deux colonnes": "Swap the two columns"
+ "Inverser les deux colonnes": "Swap the two columns",
+ "Afficher un serveur dans cette colonne": "Show a server in this column",
+ "Revenir à ": "Back to ",
+ "Enregistrez d'abord un site (Nouveau site).": "Save a site first (New site).",
+ "La synchronisation et l'envoi automatique fonctionnent entre ce poste et un serveur. Revenez d'abord à ce poste dans l'autre colonne.": "Sync and auto-upload work between this computer and a server. Switch the other column back to this computer first.",
+ "Copier vers ": "Copy to ",
+ " sur ": " on "
 });

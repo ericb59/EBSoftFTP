@@ -76,7 +76,10 @@
   const mod = (e) => (S.info.win ? e.ctrlKey : e.metaKey);
   // Onglet « copie locale » : la colonne de droite est elle aussi sur ce poste
   const twin = (t) => !!(t && t.session && t.session.protocol === 'local');
-  const isLoc = (pane) => pane.side === 'local' || twin(pane.tab);
+  const isLoc = (pane) => (pane.side === 'local' && !pane.tab.left) || twin(pane.tab);
+  // Colonne de gauche : ce poste, ou un second serveur (t.left) pour copier de serveur à serveur
+  const onDisk = (pane) => pane.side === 'local' && !pane.tab.left;
+  const srv = (pane) => (pane.side === 'remote' ? pane.tab : pane.tab.left);
   const HERE = () => (S.info.win ? T('Ce PC') : T('Ce Mac'));
   const tab = () => S.tabs.find((t) => t.id === S.active) || null;
   const focusPane = () => { const t = tab(); return t && t.session ? t[t.focus] : null; };
@@ -329,6 +332,7 @@
     t.dead = true;
     if (t.term) { try { t.term.x.dispose(); } catch (e) {} t.term = null; }
     if (t.session) call('session:close', t.session.id).catch(() => {});
+    if (t.left) call('session:close', t.left.session.id).catch(() => {});
     S.tabs.splice(i, 1);
     if (S.active === id) S.active = (S.tabs[i] || S.tabs[i - 1] || { id: null }).id;
     activate(S.active);
@@ -344,6 +348,45 @@
       if (password === null) return;
     }
     return openSession({ siteId: site.id, password }, site);
+  }
+
+  /* Second serveur dans la colonne de gauche. Les copies entre les deux colonnes transitent par ce poste. */
+  async function linkLeft(t, site) {
+    let password;
+    if (needsPassword(site) && !site.hasPassword) {
+      password = await promptBox({ title: T('Mot de passe'), label: (site.user || '') + '@' + site.host, password: true, ok: T('Connecter') });
+      if (password === null) return;
+    }
+    try {
+      const s = await call('session:open', { siteId: site.id, password });
+      if (t.dead || !t.session) { call('session:close', s.id).catch(() => {}); return; }
+      if (t.watch) { await call('watch:stop', t.watch.id).catch(() => {}); t.watch = null; }
+      if (t.left) call('session:close', t.left.session.id).catch(() => {}); else t.diskPath = t.local.path;
+      t.left = { session: s, label: site.name || site.host, site, host: site.host };
+      Object.assign(t.local, { sid: s.id, path: s.start, entries: [], vis: [], filter: '', scroll: 0, error: null, anchor: null }); t.local.sel.clear();
+      if (t === tab()) renderMain();
+      load(t.local);
+    } catch (e) {
+      if (e.code === 'HOSTKEY') {
+        const r = await confirmBox({ title: T('Empreinte SSH modifiée'), text: e.message, ok: T('Oublier et reconnecter'), danger: true });
+        if (r === 'ok') { await call('sites:forgetHost', site.host, site.port || 22); return linkLeft(t, site); }
+      } else fail(e);
+    }
+  }
+  function unlinkLeft(t) {
+    if (!t.left) return;
+    call('session:close', t.left.session.id).catch(() => {});
+    t.left = null;
+    Object.assign(t.local, { sid: 'local', path: t.diskPath || S.lastLocal || S.info.home, entries: [], vis: [], filter: '', scroll: 0, error: null, anchor: null }); t.local.sel.clear();
+    if (t === tab()) renderMain();
+    load(t.local);
+  }
+  function linkMenu(pane, x, y) {
+    const t = pane.tab, items = [{ head: T('Afficher un serveur dans cette colonne') }];
+    if (t.left) items.push({ label: T('Revenir à ') + HERE().toLowerCase(), icon: 'laptop', fn: () => unlinkLeft(t) }, '-');
+    S.sites.filter((x) => x.protocol !== 'ssh').forEach((x) => items.push({ label: x.name || x.host, icon: 'server', fn: () => linkLeft(t, x) }));
+    if (!S.sites.length) items.push({ label: T('Enregistrez d\'abord un site (Nouveau site).'), icon: 'server', fn: () => {} });
+    showMenu(x, y, items);
   }
 
   async function openSession(payload, site) {
@@ -535,8 +578,8 @@
     }
     m.innerHTML = '<div class="panes ' + S.layout + (S.swap ? ' swap' : '') + '" style="--split:' + S.split + 'fr"><div class="pane local" data-side="local"></div>' +
       '<div class="bridge">' +
-      '<button class="bbtn go" data-act="xup" title="' + (twin(t) ? (S.swap ? T('Copier la sélection vers la colonne de gauche') : T('Copier la sélection vers la colonne de droite')) : T('Envoyer la sélection vers le serveur')) + '">' + icon('right', 18) + '</button>' +
-      '<button class="bbtn" data-act="xdown" title="' + (twin(t) ? (S.swap ? T('Copier la sélection vers la colonne de droite') : T('Copier la sélection vers la colonne de gauche')) : T('Télécharger la sélection vers ce poste')) + '">' + icon('left', 18) + '</button>' +
+      '<button class="bbtn go" data-act="xup" title="' + (twin(t) || t.left ? (S.swap ? T('Copier la sélection vers la colonne de gauche') : T('Copier la sélection vers la colonne de droite')) : T('Envoyer la sélection vers le serveur')) + '">' + icon('right', 18) + '</button>' +
+      '<button class="bbtn" data-act="xdown" title="' + (twin(t) || t.left ? (S.swap ? T('Copier la sélection vers la colonne de droite') : T('Copier la sélection vers la colonne de gauche')) : T('Télécharger la sélection vers ce poste')) + '">' + icon('left', 18) + '</button>' +
       T('<button class="bbtn nr" data-act="sync" title="Synchroniser : comparer ces deux dossiers et les mettre à niveau">') + icon('compare', 18) + T('</button><span class="bcap">Synchro</span>') +
       '<button class="bbtn nr' + (t.watch ? ' live' : '') + '" data-act="auto" title="' + (t.watch ? T('Envoi automatique actif : cliquer pour arrêter') : T('Envoi automatique : envoyer chaque fichier local dès qu\'il est enregistré')) + '">' + icon('autoUp', 18) + '</button><span class="bcap">Auto</span></div>' +
       '<div class="pane remote" data-side="remote"></div></div>';
@@ -564,28 +607,29 @@
   }
   const paneEl = (pane) => $('.pane.' + pane.side);
   const selected = (pane) => pane.vis.filter((e) => pane.sel.has(e.name));
-  const favKey = (pane) => (isLoc(pane) ? 'local' : (pane.tab.site ? pane.tab.site.id : 'host:' + pane.tab.host));
+  const favKey = (pane) => (isLoc(pane) ? 'local' : (srv(pane).site ? srv(pane).site.id : 'host:' + srv(pane).host));
 
   function renderPane(pane) {
     if (pane.tab !== tab()) return;
     const el = paneEl(pane); if (!el) return;
-    const isR = pane.side === 'remote', t = pane.tab;
+    const isR = pane.side === 'remote', t = pane.tab, ln = !isR && !!t.left, far = (isR && !twin(t)) || ln;
     const ob = $('.pane-body', el); if (ob) pane.scroll = ob.scrollTop;
     el.classList.toggle('focus', t.focus === pane.side);
     const favs = S.bookmarks[favKey(pane)] || [];
     const b = (act, ic, title, on) => '<button class="ib' + (on ? ' on' : '') + '" data-act="' + act + '" title="' + title + '">' + icon(ic, 16) + '</button>';
-    let h = '<div class="pane-head"><div class="who' + (isLoc(pane) ? ' can' : '') + '"' + (isLoc(pane) ? T(' data-act="places" title="Emplacements"') : '') + '>' + icon(isR && !twin(t) ? 'server' : 'laptop', 14) + '<span>' + esc(twin(t) ? (pane.path === '/' ? HERE() : pbase(pane.path) || HERE()) : isR ? t.label : HERE()) + '</span>' + (isR && !twin(t) ? '<i class="proto">' + PROTO[t.session.protocol] + '</i>' : '') + '</div><span class="sp"></span>' +
+    let h = '<div class="pane-head"><div class="who' + (isLoc(pane) ? ' can' : '') + '"' + (isLoc(pane) ? T(' data-act="places" title="Emplacements"') : '') + '>' + icon(far ? 'server' : 'laptop', 14) + '<span>' + esc(twin(t) ? (pane.path === '/' ? HERE() : pbase(pane.path) || HERE()) : far ? srv(pane).label : HERE()) + '</span>' + (far ? '<i class="proto">' + PROTO[srv(pane).session.protocol] + '</i>' : '') + '</div><span class="sp"></span>' +
       b('up', 'up', T('Dossier parent (⌫)')) + b('home', 'home', T('Dossier de départ')) + (isLoc(pane) ? b('places', 'pin', T('Emplacements : Bureau, Documents, disques…')) : '') + b('refresh', 'refresh', T('Actualiser (⌘R)')) +
-      b('fav', 'star', T('Favoris'), favs.includes(pane.path)) + b('mkdir', 'folderPlus', T('Nouveau dossier')) + b('rename', 'edit', T('Renommer la sélection (F2)')) + b('delete', 'trash', isR && !twin(t) ? T('Supprimer la sélection du serveur') : T('Mettre la sélection à la Corbeille')) +
+      b('fav', 'star', T('Favoris'), favs.includes(pane.path)) + b('mkdir', 'folderPlus', T('Nouveau dossier')) + b('rename', 'edit', T('Renommer la sélection (F2)')) + b('delete', 'trash', far ? T('Supprimer la sélection du serveur') : T('Mettre la sélection à la Corbeille')) +
       (isR && !twin(t) ? b('pick', 'upload', T('Envoyer des fichiers ou dossiers…')) : '') + (isR ?  (t.session.canTerminal ? b('term', 'terminal', T('Terminal dans ce dossier (⌘T)')) : '') : '') +
       b('view', pane.view === 'list' ? 'grid' : 'list', pane.view === 'list' ? T('Vue en icônes') : T('Vue en liste')) +
+      (!isR && !twin(t) ? (ln ? '<button class="ib off" data-act="unlink" title="' + T('Revenir à ') + HERE().toLowerCase() + '">' + icon('power', 16) + '</button>' : b('link', 'server', T('Afficher un serveur dans cette colonne'))) : '') +
       (isR ? '<button class="ib off" data-act="disconnect" title="' + (twin(t) ? T('Fermer la copie locale') : T('Se déconnecter de ') + esc(t.label)) + '">' + icon('power', 16) + '</button>' : '') + '</div>';
     // chemin
     h += '<div class="pathbar">';
     if (pane.editPath) h += '<input class="path-input" value="' + esc(isLoc(pane) ? disp(pane.path) : pane.path) + '" spellcheck="false">';
     else {
       const segs = pane.path.split('/').filter(Boolean); let acc = '';
-      let c = '<span class="crumb' + (segs.length ? '' : ' last') + '" data-path="/">' + icon(isR ? 'server' : 'laptop', 13) + '</span>';
+      let c = '<span class="crumb' + (segs.length ? '' : ' last') + '" data-path="/">' + icon(isR || ln ? 'server' : 'laptop', 13) + '</span>';
       segs.forEach((s, i) => { acc += '/' + s; c += '<span class="crumb-sep">›</span><span class="crumb' + (i === segs.length - 1 ? ' last' : '') + '" data-path="' + esc(acc) + '">' + esc(s) + '</span>'; });
       h += T('<div class="crumbs" title="Cliquer pour saisir un chemin"><div class="crumbs-in">') + c + '</div></div>';
     }
@@ -664,8 +708,8 @@
       if (target !== pane.path) { pane.sel.clear(); pane.filter = ''; pane.scroll = 0; const prev = pane.path; pane.path = target; if (pdir(prev) === target) pane.sel.add(pbase(prev)); }
       else { const names = new Set(entries.map((e) => e.name)); pane.sel.forEach((n) => { if (!names.has(n)) pane.sel.delete(n); }); }
       pane.entries = entries; pane.error = null;
-      if (pane.side === 'local') { S.lastLocal = target; savePref('lastLocal', target); }
-      else if (twin(pane.tab)) { S.lastLocal2 = target; savePref('lastLocal2', target); }
+      if (onDisk(pane)) { S.lastLocal = target; savePref('lastLocal', target); }
+      else if (pane.side === 'remote' && twin(pane.tab)) { S.lastLocal2 = target; savePref('lastLocal2', target); }
     } catch (e) {
       if (seq !== pane.seq) return;
       if (!pane.entries.length && target === pane.path) pane.error = e.message; else fail(e);
@@ -687,9 +731,9 @@
   function openEntry(pane, e) {
     const p = pjoin(pane.path, e.name);
     if (e.type === 'd') return load(pane, p);
-    if (pane.side === 'local') return call('shell:open', p);
+    if (onDisk(pane)) return call('shell:open', p);
     if (isText(e)) return openEditor(pane, e);
-    transfer(pane.tab, 'remote', [e]);
+    transfer(pane.tab, pane.side, [e]);
   }
 
   /* ---------------------------------------------------------- transferts */
@@ -698,7 +742,7 @@
     const r = await call('drop:where').catch(() => null);
     if (r && r.path) {
       toast(T('Téléchargement vers « ') + (r.desktop ? T('Bureau') : pbase(r.path) || r.path) + T(' »'), 'ok');
-      return transfer(t, 'remote', ents, r.path);
+      return transfer(t, 'remote', ents, r.path, true);
     }
     if (r && r.denied) toast(T('Autorisez EBSoftFTP à contrôler le Finder (Réglages Système → Confidentialité → Automatisation) pour déposer directement dans ses fenêtres.'), '');
     else if (r && r.other) toast(T('Le dépôt direct fonctionne sur une fenêtre du Finder ou sur le Bureau. Choisissez le dossier de destination.'), '');
@@ -710,13 +754,14 @@
     const r = await call('dialog:pick', { dirs: true, defaultPath: S.lastDown || S.info.home + '/Desktop', title: T('Télécharger ') + what + T(' dans…'), button: T('Télécharger ici') }).catch(fail);
     if (!r || !r.length) return;
     S.lastDown = r[0].path; savePref('lastDown', S.lastDown);
-    return transfer(t, 'remote', ents, r[0].path);
+    return transfer(t, 'remote', ents, r[0].path, true);
   }
-  function transfer(t, fromSide, ents, destDir) {
+  // disk : destination imposée sur ce poste (dépôt dans le Finder, « Télécharger dans… »), même si la colonne de gauche montre un serveur
+  function transfer(t, fromSide, ents, destDir, disk) {
     if (!ents.length) return toast(T('Sélectionnez d\'abord des fichiers ou dossiers.'), '');
     const from = t[fromSide], to = t[fromSide === 'local' ? 'remote' : 'local'];
     const dest = destDir || to.path;
-    return enqueue(t, fromSide === 'local' ? 'up' : 'down', ents.map((e) => ({ name: e.name, src: pjoin(from.path, e.name), dst: pjoin(dest, e.name), isDir: e.type === 'd', size: e.size || 0 })), dest);
+    return enqueue(t, t.left && !disk ? 's2s' : fromSide === 'local' ? 'up' : 'down', ents.map((e) => ({ name: e.name, src: pjoin(from.path, e.name), dst: pjoin(dest, e.name), isDir: e.type === 'd', size: e.size || 0 })), dest, fromSide);
   }
   async function uploadPaths(t, paths, destDir) {
     const st = await call('local:stat', paths);
@@ -724,29 +769,33 @@
     const dest = destDir || t.remote.path;
     return enqueue(t, 'up', st.map((s) => ({ name: pbase(s.path), src: s.path, dst: pjoin(dest, pbase(s.path)), isDir: s.isDir, size: s.size })), dest);
   }
-  async function enqueue(t, dir, items, destDir) {
+  async function enqueue(t, dir, items, destDir, fromSide) {
     try {
+      const s2s = dir === 's2s', fromPane = s2s ? t[fromSide] : null;
+      if (s2s && t.left.host === t.host && (t.left.site || {}).id === (t.site || {}).id && items.some((i) => i.src === i.dst)) return toast(T('Les deux colonnes affichent le même dossier : choisissez une autre destination.'), 'error');
       if (twin(t)) {
         // Copie locale : jamais un élément sur lui-même, ni un dossier dans son propre contenu
         const bad = items.find((i) => i.src === i.dst || (i.isDir && (i.dst + '/').startsWith(i.src + '/')));
         if (bad) return toast(bad.src === bad.dst ? T('Les deux colonnes affichent le même dossier : choisissez une autre destination.') : T('Impossible de copier « ') + bad.name + T(' » dans son propre contenu.'), 'error');
       }
-      const toPane = dir === 'up' ? t.remote : t.local;
+      const toPane = s2s ? t[fromSide === 'local' ? 'remote' : 'local'] : dir === 'up' ? t.remote : t.local;
+      const toSid = dir === 'down' ? 'local' : toPane.sid;
       let existing = [];
-      if (destDir === toPane.path) { const names = new Set(toPane.entries.map((e) => e.name)); existing = items.filter((i) => names.has(i.name)); }
-      else if (items.length <= 40) { for (const i of items) if (await call('fs:exists', toPane.sid, i.dst)) existing.push(i); }
+      if (destDir === toPane.path && toSid === toPane.sid) { const names = new Set(toPane.entries.map((e) => e.name)); existing = items.filter((i) => names.has(i.name)); }
+      else if (items.length <= 40) { for (const i of items) if (await call('fs:exists', toSid, i.dst)) existing.push(i); }
       if (existing.length) {
         const one = existing.length === 1;
         const r = await confirmBox({
           title: one ? T('« ') + existing[0].name + T(' » existe déjà') : existing.length + T(' éléments existent déjà'),
-          text: T('Dans ') + (twin(t) ? disp(destDir) : dir === 'up' ? destDir + T(' sur le serveur') : disp(destDir) + T(' sur ') + HERE().toLowerCase()) + T('. Les fichiers de même nom seront remplacés ; les dossiers sont fusionnés.'),
+          text: T('Dans ') + (twin(t) ? disp(destDir) : s2s ? destDir + T(' sur ') + srv(toPane).label : dir === 'up' ? destDir + T(' sur le serveur') : disp(destDir) + T(' sur ') + HERE().toLowerCase()) + T('. Les fichiers de même nom seront remplacés ; les dossiers sont fusionnés.'),
           ok: T('Remplacer'), alt: one ? '' : T('Ignorer les existants'), danger: true
         });
         if (!r) return;
         if (r === 'alt') { const skip = new Set(existing.map((i) => i.name)); items = items.filter((i) => !skip.has(i.name)); }
       }
       if (!items.length) return;
-      await call('xfer:enqueue', t.session.id, dir, items.map((i) => ({ src: i.src, dst: i.dst, isDir: i.isDir, size: i.size })));
+      if (s2s) await call('xfer:enqueue', srv(fromPane).session.id, 's2s', items.map((i) => ({ src: i.src, dst: i.dst, isDir: i.isDir, size: i.size, dstSessionId: srv(toPane).session.id })));
+      else await call('xfer:enqueue', t.session.id, dir, items.map((i) => ({ src: i.src, dst: i.dst, isDir: i.isDir, size: i.size })));
       openDock('xfer');
     } catch (e) { fail(e); }
   }
@@ -774,7 +823,7 @@
   async function openExternal(pane, e) {
     try {
       await call('ext:open', pane.sid, pjoin(pane.path, e.name), e.size || 0, S.extEditor || '');
-      if (pane.side === 'remote') toast(e.name + T(' ouvert dans ') + extName() + T('. Chaque enregistrement sera renvoyé sur le serveur.'), 'ok');
+      if (pane.side === 'remote' || pane.tab.left) toast(e.name + T(' ouvert dans ') + extName() + T('. Chaque enregistrement sera renvoyé sur le serveur.'), 'ok');
     } catch (x) { fail(x); }
   }
   async function chooseExternal() {
@@ -784,7 +833,9 @@
     toast(T('Éditeur externe : ') + extName(), 'ok');
   }
 
+  const needDisk = (t) => { if (!t.left) return false; toast(T('La synchronisation et l\'envoi automatique fonctionnent entre ce poste et un serveur. Revenez d\'abord à ce poste dans l\'autre colonne.'), ''); return true; };
   async function toggleWatch(t) {
+    if (needDisk(t)) return;
     try {
       if (t.watch) { await call('watch:stop', t.watch.id); t.watch = null; toast(T('Envoi automatique arrêté.'), ''); }
       else {
@@ -1046,7 +1097,7 @@
     const local = isLoc(pane);
     const r = await confirmBox(local
       ? { title: T('Placer ') + what + T(' dans la Corbeille ?'), text: T('Vous pourrez les récupérer depuis la Corbeille.'), ok: T('Mettre à la Corbeille'), danger: true }
-      : { title: T('Supprimer ') + what + T(' du serveur ?'), text: T('Suppression définitive sur ') + pane.tab.label + T(', dossiers et contenu compris. Cette action est irréversible.'), ok: T('Supprimer'), danger: true });
+      : { title: T('Supprimer ') + what + T(' du serveur ?'), text: T('Suppression définitive sur ') + srv(pane).label + T(', dossiers et contenu compris. Cette action est irréversible.'), ok: T('Supprimer'), danger: true });
     if (r !== 'ok') return;
     pane.loading = true; fillBody(pane);
     const list = ents.map((e) => ({ path: pjoin(pane.path, e.name), isDir: e.type === 'd' }));
@@ -1096,7 +1147,7 @@
   }
   function favMenu(pane, x, y) {
     const key = favKey(pane), list = S.bookmarks[key] || [], here = list.includes(pane.path);
-    const items = [{ head: isLoc(pane) ? T('Favoris sur ') + HERE().toLowerCase() : T('Favoris sur ') + pane.tab.label }];
+    const items = [{ head: isLoc(pane) ? T('Favoris sur ') + HERE().toLowerCase() : T('Favoris sur ') + srv(pane).label }];
     list.forEach((p) => items.push({ label: isLoc(pane) ? disp(p) : p, icon: 'star', fn: () => load(pane, p) }));
     if (isLoc(pane)) items.push('-', { label: S.info.win ? T('Lecteurs de ce PC') : T('Disques, clés USB et partages réseau'), icon: 'server', fn: () => load(pane, vols()) }, { label: T('Dossier personnel'), icon: 'home', fn: () => load(pane, S.info.home) });
     if (!list.length) items.push({ label: T('Aucun favori pour l\'instant'), icon: 'star', off: true });
@@ -1113,7 +1164,9 @@
       case 'up': if (pane.path !== '/') load(pane, pdir(pane.path)); break;
       case 'places': { const r = el.getBoundingClientRect(); placesMenu(pane, r.left, r.bottom + 6); break; }
       case 'disconnect': closeTab(t.id); break;
-      case 'home': load(pane, isLoc(pane) ? S.info.home : t.session.home); break;
+      case 'home': load(pane, isLoc(pane) ? S.info.home : srv(pane).session.home); break;
+      case 'link': { const r = el.getBoundingClientRect(); linkMenu(pane, r.left, r.bottom + 6); break; }
+      case 'unlink': unlinkLeft(t); break;
       case 'refresh': load(pane); break;
       case 'mkdir': actMkdir(pane, false); break;
       case 'rename': { const s = selected(pane); if (s.length !== 1) toast(s.length ? T('Sélectionnez un seul élément à renommer.') : T('Sélectionnez d\'abord l\'élément à renommer.'), ''); else actRename(pane, s[0]); break; }
@@ -1126,20 +1179,20 @@
   }
 
   function rowMenu(pane, e, x, y) {
-    const t = pane.tab, isR = pane.side === 'remote';
+    const t = pane.tab, isR = pane.side === 'remote', ln = !isR && !!t.left, both = twin(t) || !!t.left;
     if (e && !pane.sel.has(e.name)) { pane.sel = new Set([e.name]); pane.anchor = e.name; paintSel(pane); }
     const sel = selected(pane), one = sel.length === 1 ? sel[0] : null, p = one ? pjoin(pane.path, one.name) : pane.path;
     const items = [];
     if (sel.length) {
-      if (one) items.push({ label: one.type === 'd' ? T('Ouvrir') : (isR && !isText(one) ? T('Télécharger') : T('Ouvrir')), icon: one.type === 'd' ? 'chev' : 'eye', fn: () => openEntry(pane, one) });
+      if (one) items.push({ label: one.type === 'd' ? T('Ouvrir') : (ln && !isText(one) ? T('Copier vers l\'autre colonne') : isR && !t.left && !isText(one) ? T('Télécharger') : T('Ouvrir')), icon: one.type === 'd' ? 'chev' : 'eye', fn: () => openEntry(pane, one) });
       if (one) items.push({ label: T('Aperçu rapide'), icon: 'eye', kbd: T('Espace'), fn: () => quickLook(pane) });
-      if (one && one.type === 'f') items.push({ label: T('Comparer avec ') + (twin(t) ? T('l\'autre colonne') : isR ? T('la version locale') : T('la version du serveur')) + '…', icon: 'compare', fn: () => actCompare(pane, one) });
+      if (one && one.type === 'f') items.push({ label: T('Comparer avec ') + (both ? T('l\'autre colonne') : isR ? T('la version locale') : T('la version du serveur')) + '…', icon: 'compare', fn: () => actCompare(pane, one) });
       if (one && one.type === 'f' && isR && !twin(t)) items.push({ label: T('Versions sauvegardées…'), icon: 'clock', fn: () => actBackups(pane, one) });
       if (one && one.type === 'd') items.push({ label: T('Calculer la taille'), icon: 'chart', fn: () => actDirSize(pane, one) });
       if (one && one.type === 'f') items.push({ label: T('Éditer dans EBSoftFTP'), icon: 'edit', kbd: '⌘E', fn: () => openEditor(pane, one) },
         { label: T('Ouvrir dans ') + extName(), icon: 'right', fn: () => openExternal(pane, one) },
         { label: T('Choisir l\'éditeur externe…'), icon: 'more', fn: chooseExternal });
-      items.push({ label: twin(t) ? T('Copier vers l\'autre colonne') : isR ? T('Télécharger vers ') + HERE().toLowerCase() : T('Envoyer vers le serveur'), icon: twin(t) ? 'swap' : isR ? 'download' : 'upload', fn: () => transfer(t, pane.side, sel) });
+      items.push({ label: both ? T('Copier vers l\'autre colonne') : isR ? T('Télécharger vers ') + HERE().toLowerCase() : T('Envoyer vers le serveur'), icon: both ? 'swap' : isR ? 'download' : 'upload', fn: () => transfer(t, pane.side, sel) });
       if (isR && !twin(t)) items.push({ label: T('Télécharger dans un autre dossier…'), icon: 'laptop', fn: () => downloadTo(t, sel) });
       const lk = linkItem(pane, sel, one); if (lk) items.push(lk);
       if (isR && !twin(t)) S.tabs.filter((x) => x !== t && x.session && !twin(x)).forEach((x) => items.push({ label: T('Copier vers ') + x.label, icon: 'swap', fn: () => serverCopy(t, sel, x) }));
@@ -1148,14 +1201,14 @@
       items.push({ label: sel.length > 1 ? T('Dupliquer les ') + sel.length + T(' éléments') : T('Dupliquer'), icon: 'copy', kbd: '⌘D', fn: () => actDuplicate(pane, sel) });
       items.push({ label: T('Droits d\'accès…'), icon: 'lock', fn: () => actChmod(pane, sel) });
       items.push({ label: T('Copier le chemin'), icon: 'copy', fn: () => navigator.clipboard.writeText(sel.map((s) => pjoin(pane.path, s.name)).join('\n')) });
-      if (!isR && one) items.push({ label: S.info.win ? T('Afficher dans l\'Explorateur') : T('Afficher dans le Finder'), icon: 'search', fn: () => call('shell:reveal', p) });
-      items.push('-', { label: isR ? T('Supprimer…') : T('Mettre à la Corbeille…'), icon: 'trash', kbd: '⌘⌫', danger: true, fn: () => actDelete(pane, sel) }, '-');
+      if (!isR && !ln && one) items.push({ label: S.info.win ? T('Afficher dans l\'Explorateur') : T('Afficher dans le Finder'), icon: 'search', fn: () => call('shell:reveal', p) });
+      items.push('-', { label: isR || ln ? T('Supprimer…') : T('Mettre à la Corbeille…'), icon: 'trash', kbd: '⌘⌫', danger: true, fn: () => actDelete(pane, sel) }, '-');
     }
     items.push({ label: T('Nouveau dossier…'), icon: 'folderPlus', fn: () => actMkdir(pane, false) }, { label: T('Nouveau fichier…'), icon: 'filePlus', fn: () => actMkdir(pane, true) });
     if (isR) {
       items.push({ label: T('Envoyer des fichiers…'), icon: 'upload', fn: () => paneAct(pane, 'pick') });
       if (t.session.canTerminal) items.push({ label: T('Ouvrir le terminal ici'), icon: 'terminal', fn: () => openTermAt(t, one && one.type === 'd' ? p : pane.path) });
-    } else items.push({ label: T('Choisir un dossier…'), icon: 'laptop', fn: () => call('dialog:pick', { dirs: true, defaultPath: pane.path }).then((r) => { if (r.length) load(pane, r[0].path); }) });
+    } else if (!ln) items.push({ label: T('Choisir un dossier…'), icon: 'laptop', fn: () => call('dialog:pick', { dirs: true, defaultPath: pane.path }).then((r) => { if (r.length) load(pane, r[0].path); }) });
     items.push('-', { label: T('Actualiser'), icon: 'refresh', kbd: '⌘R', fn: () => load(pane) }, { label: S.hidden ? T('Masquer les fichiers cachés') : T('Afficher les fichiers cachés'), icon: 'eye', kbd: '⇧⌘.', fn: () => doCmd('hidden') });
     showMenu(x, y, items);
   }
@@ -1281,7 +1334,7 @@
     $$('.over').forEach((r) => { if (r !== d.row) r.classList.remove('over'); });
     if (d.row) d.row.classList.add('over');
     el.classList.add('drop');
-    el.dataset.drop = (d.pane.side === 'remote' ? T('Envoyer vers ') : T('Télécharger vers ')) + (pbase(d.dest) || '/');
+    el.dataset.drop = (d.internal && d.pane.tab.left ? T('Copier vers ') : d.pane.side === 'remote' ? T('Envoyer vers ') : T('Télécharger vers ')) + (pbase(d.dest) || '/');
   });
   main.addEventListener('dragleave', (e) => { const el = e.target.closest('.pane'); if (el && !el.contains(e.relatedTarget)) clearDrop(); });
   main.addEventListener('drop', (e) => {
@@ -1297,6 +1350,7 @@
 
   /* ======================================================== synchronisation */
   function syncModal(t) {
+    if (needDisk(t)) return;
     const st = { mode: 'up', useDate: true, res: null, busy: false, off: new Set() };
     const L = t.local.path, R = t.remote.path;
     const plan = (it) => {
@@ -1399,10 +1453,10 @@
     const p = pjoin(pane.path, e.name);
     let text;
     try { text = await call('fs:read', pane.sid, p, e.size || 0); } catch (x) { return fail(x); }
-    const mode = modeFor(e.name), crlf = /\r\n/.test(text), isR = pane.side === 'remote';
+    const mode = modeFor(e.name), crlf = /\r\n/.test(text), isR = pane.side === 'remote' || !!pane.tab.left;
     let clean = true;
     const layer = pushLayer(
-      '<div class="editor"><div class="ed-head">' + fileIcon(family(e.name), 26) + '<div class="ed-title"><b>' + esc(e.name) + T('<span class="dirty" title="Modifications non enregistrées"></span></b><small>') + esc(isR ? pane.tab.label + T(' : ') + p : HERE() + T(' : ') + disp(p)) + '</small></div>' +
+      '<div class="editor"><div class="ed-head">' + fileIcon(family(e.name), 26) + '<div class="ed-title"><b>' + esc(e.name) + T('<span class="dirty" title="Modifications non enregistrées"></span></b><small>') + esc(isR ? srv(pane).label + T(' : ') + p : HERE() + T(' : ') + disp(p)) + '</small></div>' +
       T('<button class="btn ghost sm" data-wrap>Retour à la ligne</button><button class="btn primary" data-save>') + icon('save', 15) + T('Enregistrer <span style="opacity:.75;font-weight:500">') + kb('⌘S') + T('</span></button><button class="ib" data-x title="Fermer (Échap)">') + icon('x') + '</button></div>' +
       '<div class="ed-body"></div><div class="ed-foot"><span>' + mode[1] + T('</span><span data-pos>Ligne 1, colonne 1</span><span class="sp"></span><span>') + (crlf ? 'CRLF' : 'LF') + '</span><span>UTF-8</span><span>' + (isR ? T('Enregistrement direct sur le serveur') : T('Fichier local')) + '</span></div></div>',
       () => close());
@@ -1787,7 +1841,9 @@
   window.api.on('xfer:done', (d) => {
     if (d.file) statFile(d);
     S.tabs.forEach((t) => {
-      if (!t.session || t.session.id !== d.sessionId) return;
+      if (!t.session) return;
+      if (t.left && t.left.session.id === d.sessionId && d.dir === 'up' && pdir(d.dst) === t.local.path) refreshSoon(t.local);
+      if (t.session.id !== d.sessionId || (d.dir !== 'up' && t.left)) return;
       const pane = d.dir === 'up' ? t.remote : t.local;
       if (pdir(d.dst) === pane.path) refreshSoon(pane);
     });
@@ -1796,7 +1852,7 @@
   window.api.on('term:exit', (d) => { const t = S.tabs.find((x) => x.term && x.term.id === d.id); if (t) { t.term.closed = true; t.term.x.writeln(kb(T('\r\n\x1b[2m[session terminée — ⌘T pour en ouvrir une nouvelle]\x1b[0m'))); } });
   window.api.on('ext:saved', (d) => {
     if (d.error) toast(T('Renvoi de ') + d.name + T(' impossible : ') + d.error, 'error'); else toast(d.name + T(' renvoyé sur le serveur'), 'ok');
-    S.tabs.forEach((t) => { if (t.session && t.session.id === d.sid && pdir(d.path) === t.remote.path) refreshSoon(t.remote); });
+    S.tabs.forEach((t) => { if (t.session && t.session.id === d.sid && pdir(d.path) === t.remote.path) refreshSoon(t.remote); if (t.left && t.left.session.id === d.sid && pdir(d.path) === t.local.path) refreshSoon(t.local); });
   });
   window.api.on('theme', (d) => { sysDark = d.dark; applyTheme(); });
   window.api.on('menu', doCmd);
@@ -1907,6 +1963,6 @@
     renderSidebar(); renderTopbar(); renderMain(); renderDock();
     setTimeout(() => checkUpdate(false), 2500); // sans bloquer le démarrage
   }
-  window.__app = { S, tab, checkUpdate, openSession, statsModal, actCompare, actBackups, actDirSize, openLocal, quickLook, serverCopy, toggleWatch, openExternal, xferSettings, actChmod, quickGo, openDock, doCmd, siteEditor, syncModal, openEditor, load, transfer, openTermAt };
+  window.__app = { S, tab, linkLeft, unlinkLeft, checkUpdate, openSession, statsModal, actCompare, actBackups, actDirSize, openLocal, quickLook, serverCopy, toggleWatch, openExternal, xferSettings, actChmod, quickGo, openDock, doCmd, siteEditor, syncModal, openEditor, load, transfer, openTermAt };
   init().catch(fail);
 })();

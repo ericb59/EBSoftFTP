@@ -1,9 +1,11 @@
 <?php
 /**
- * EBSoftFTP — repérage des paquets en ligne (PHP 7.4). Utilisé par index.php et maj.php.
+ * EBSoftFTP — repérage des paquets en ligne (PHP 7.4). Utilisé par page.php et maj.php.
  *
- * Publier une version : déposer dans ce dossier
- *   EBSoftFTP-x.y.z-mac.dmg, EBSoftFTP-x.y.z-installation.exe, EBSoftFTP-x.y.z-portable.exe
+ * Publier une version : déposer
+ *   telechargements/mac/EBSoftFTP-x.y.z-mac.dmg
+ *   telechargements/windows/EBSoftFTP-x.y.z-installation.exe
+ *   telechargements/windows/EBSoftFTP-x.y.z-portable.exe
  * et, si vous le souhaitez, décrire les nouveautés dans notes.txt (et notes-en.txt en anglais).
  * La version la plus récente est repérée seule. Pour retirer une version, supprimez ses fichiers.
  */
@@ -13,19 +15,26 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
     exit;
 }
 
-/** Renvoie le fichier le plus récent (par numéro de version) pour un suffixe donné, ou null. */
-function dernier_fichier(string $suffixe): ?array
+const DOSSIER_PAQUETS = 'telechargements';
+
+/**
+ * Renvoie le fichier le plus récent (par numéro de version) d'un sous-dossier pour un suffixe donné, ou null.
+ * 'url' est le chemin relatif à la racine du site, par exemple telechargements/mac/EBSoftFTP-1.0.13-mac.dmg.
+ */
+function dernier_fichier(string $sousDossier, string $suffixe): ?array
 {
     $trouve = null;
-    $liste = glob(__DIR__ . '/EBSoftFTP-*-' . $suffixe) ?: [];
+    $relatif = DOSSIER_PAQUETS . '/' . $sousDossier;
+    $liste = glob(__DIR__ . '/' . $relatif . '/EBSoftFTP-*-' . $suffixe) ?: [];
     foreach ($liste as $chemin) {
         $nom = basename($chemin);
-        if (!is_file($chemin) || !preg_match('/^EBSoftFTP-(\d+\.\d+\.\d+)-/', $nom, $m)) {
+        if (!is_file($chemin) || !preg_match('/^EBSoftFTP-(\d+\.\d+\.\d+)-[\w.]+$/', $nom, $m)) {
             continue;
         }
         if ($trouve === null || version_compare($m[1], $trouve['version'], '>')) {
             $trouve = [
                 'nom' => $nom,
+                'url' => $relatif . '/' . $nom,
                 'version' => $m[1],
                 'taille' => (int) filesize($chemin),
                 'date' => (int) filemtime($chemin),
@@ -39,9 +48,9 @@ function dernier_fichier(string $suffixe): ?array
 function paquets(): array
 {
     return [
-        'mac' => dernier_fichier('mac.dmg'),
-        'win' => dernier_fichier('installation.exe'),
-        'portable' => dernier_fichier('portable.exe'),
+        'mac' => dernier_fichier('mac', 'mac.dmg'),
+        'win' => dernier_fichier('windows', 'installation.exe'),
+        'portable' => dernier_fichier('windows', 'portable.exe'),
     ];
 }
 

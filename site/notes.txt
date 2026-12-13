@@ -1,1 +1,1 @@
-Thème Ocre, interface en anglais, vérification des mises à jour, colonnes inversables, fenêtres plus larges.
+Un serveur dans chaque colonne pour copier d'un hébergement à un autre, colonnes inversables, nouveau fond du thème Ocre, interface en anglais, vérification des mises à jour.
