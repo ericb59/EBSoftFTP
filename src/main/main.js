@@ -11,6 +11,7 @@ const { createAdapter, SftpAdapter, FsAdapter, LocalAdapter, vin, vout, WIN } = 
 const px = path.posix;
 const { TransferManager, compareDirs } = require('./transfers');
 const i18n = require('../shared/i18n');
+const confFile = require('./backup');
 const T = i18n.T;
 
 // Crochets de test, actifs uniquement en développement.
@@ -169,6 +170,52 @@ function registerIpc() {
   handle('sites:list', () => store.listSites());
   handle('sites:save', (site) => store.saveSite(site));
   handle('sites:delete', (id) => store.deleteSite(id));
+  /* Sauvegarde : export et import des sites et des favoris (voir backup.js) */
+  let pendingBackup = null;
+  const devConf = !app.isPackaged && process.env.EBFTP_CONF_FILE; // essais automatiques : pas de boîte de dialogue
+  handle('conf:export', async (opts) => {
+    const phrase = opts && opts.passwords ? String(opts.phrase || '') : '';
+    if (opts && opts.passwords && phrase.length < 8) throw new Error(T('La phrase secrète doit compter au moins 8 caractères.'));
+    const day = new Date().toISOString().slice(0, 10);
+    const r = devConf ? { filePath: devConf } : await dialog.showSaveDialog(win, { title: T('Exporter les sites et les favoris'), defaultPath: path.join(app.getPath('documents'), 'EBSoftFTP-' + day + '.ebsoftftp.json'), filters: [{ name: 'EBSoftFTP', extensions: ['json'] }] });
+    if (r.canceled || !r.filePath) return null;
+    const sites = [];
+    for (const s of store.data.sites) sites.push(phrase ? await store.getSiteFull(s.id) : await store.publicSite(s));
+    const out = confFile.pack({ version: BUILD.version, sites, bookmarks: store.getPref('bookmarks'), favNames: store.getPref('favNames') }, phrase);
+    await fs.promises.writeFile(r.filePath, JSON.stringify(out, null, 2), { mode: 0o600 });
+    return { path: vout(r.filePath), sites: sites.length, passwords: !!phrase };
+  });
+  handle('conf:pick', async () => {
+    const r = devConf ? { filePaths: [devConf] } : await dialog.showOpenDialog(win, { title: T('Importer des sites et des favoris'), properties: ['openFile'], filters: [{ name: 'EBSoftFTP', extensions: ['json'] }] });
+    if (r.canceled || !r.filePaths.length) return null;
+    const st = await fs.promises.stat(r.filePaths[0]);
+    if (st.size > 8 * 1024 * 1024) throw new Error(T('Sauvegarde trop volumineuse.'));
+    let obj; try { obj = JSON.parse(await fs.promises.readFile(r.filePaths[0], 'utf8')); } catch (e) { throw new Error(T('Ce fichier n\'est pas une sauvegarde EBSoftFTP.')); }
+    pendingBackup = confFile.check(obj);
+    const ids = new Set(store.data.sites.map((s) => s.id));
+    return { name: path.basename(r.filePaths[0]), version: pendingBackup.version, date: pendingBackup.date, sites: pendingBackup.sites.length, known: pendingBackup.sites.filter((s) => ids.has(s.id)).length, favs: Object.values(pendingBackup.bookmarks).reduce((n, l) => n + l.length, 0), passwords: !!pendingBackup.box };
+  });
+  handle('conf:import', async (opts) => {
+    const b = pendingBackup;
+    if (!b) throw new Error(T('Choisissez d\'abord un fichier de sauvegarde.'));
+    const secrets = b.box && opts && opts.phrase ? confFile.open(b.box, opts.phrase) : {};
+    let added = 0, updated = 0, withPw = 0;
+    for (const s of b.sites) {
+      const known = s.id && store.data.sites.some((x) => x.id === s.id);
+      const sec = s.id && secrets && typeof secrets[s.id] === 'object' ? secrets[s.id] : null;
+      const input = Object.assign({}, s);
+      if (sec && typeof sec.password === 'string' && sec.password) { input.password = sec.password; withPw++; }
+      if (sec && typeof sec.passphrase === 'string' && sec.passphrase) input.passphrase = sec.passphrase;
+      // une fiche inconnue garde son identifiant : ses favoris y sont rattachés
+      if (!known && s.id) { store.data.sites.push({ id: s.id, host: s.host, secret: '' }); }
+      await store.saveSite(input);
+      if (known) updated++; else added++;
+    }
+    store.setPref('bookmarks', confFile.mergeFavs(store.getPref('bookmarks'), b.bookmarks));
+    store.setPref('favNames', confFile.mergeNames(store.getPref('favNames'), b.favNames));
+    pendingBackup = null;
+    return { added, updated, passwords: withPw };
+  });
   handle('sites:forgetHost', (host, port) => store.forgetHostKey(host, Number(port) || 22));
 
   handle('session:open', async (payload) => {

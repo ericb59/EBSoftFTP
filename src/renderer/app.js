@@ -67,7 +67,7 @@
     layout: 'dual', split: 1, theme: 'auto', hidden: true,
     dock: { open: false, tab: 'xfer', h: 230 },
     xfer: { jobs: [], counts: {}, paused: false, bytesTotal: 0, bytesDone: 0, speed: 0 },
-    logs: [], bookmarks: {}, lastLocal: '', drag: null, xcfg: { maxConn: 3, limitUp: 0, limitDown: 0 }, extEditor: ''
+    logs: [], bookmarks: {}, favNames: {}, lastLocal: '', drag: null, xcfg: { maxConn: 3, limitUp: 0, limitDown: 0 }, extEditor: ''
   };
   // Affichage des chemins locaux et des raccourcis selon la plateforme (Windows : C:\dossier, Ctrl+…)
   const disp = (p) => (S.info.win ? String(p || '').replace(/^\/([A-Za-z]:)/, '$1').replace(/\//g, '\\') : p);
@@ -895,6 +895,50 @@
 
   /* ------------------------------------------------ réglages des transferts */
   // Tous les réglages au même endroit : apparence, fichiers, transferts
+  /* Sauvegarde des sites et des favoris dans un fichier. Les mots de passe n'y vont que sur demande, chiffrés par une phrase secrète. */
+  function exportConf() {
+    const layer = pushLayer('<div class="modal small"><div class="modal-head"><h2>' + T('Exporter les sites et les favoris') + '</h2></div><div class="modal-body">' +
+      '<p class="fav-hint">' + S.sites.length + T(' site(s) et leurs favoris seront écrits dans un fichier que vous pourrez importer sur un autre poste ou garder en sauvegarde.') + '</p>' +
+      '<div class="field"><label class="check"><input type="checkbox" data-pw>' + T('Inclure les mots de passe') + '</label><small>' + T('Ils sont chiffrés par une phrase secrète que vous choisissez. Sans elle, ils sont illisibles : notez-la.') + '</small></div>' +
+      '<div class="field" data-ph hidden><label>' + T('Phrase secrète (8 caractères au moins)') + '</label><input class="in" type="password" data-p1 autocomplete="new-password"><input class="in" type="password" data-p2 autocomplete="new-password" placeholder="' + T('Répétez la phrase secrète') + '" style="margin-top:8px"></div></div>' +
+      T('<div class="modal-foot"><span class="sp"></span><button class="btn" data-x>Annuler</button><button class="btn primary" data-ok>Exporter…</button></div></div>'), () => popLayer(layer));
+    layer.addEventListener('change', (e) => { if (e.target.dataset.pw !== undefined) { $('[data-ph]', layer).hidden = !e.target.checked; if (e.target.checked) $('[data-p1]', layer).focus(); } });
+    layer.addEventListener('click', async (e) => {
+      if (e.target.closest('[data-x]')) return popLayer(layer);
+      if (!e.target.closest('[data-ok]')) return;
+      const pw = $('[data-pw]', layer).checked, p1 = $('[data-p1]', layer).value, p2 = $('[data-p2]', layer).value;
+      if (pw && p1.length < 8) return toast(T('La phrase secrète doit compter au moins 8 caractères.'), 'error');
+      if (pw && p1 !== p2) return toast(T('Les deux phrases secrètes ne sont pas identiques.'), 'error');
+      try {
+        const r = await call('conf:export', { passwords: pw, phrase: pw ? p1 : '' });
+        if (!r) return;
+        popLayer(layer);
+        toast(r.sites + T(' site(s) exporté(s) dans ') + pbase(r.path) + (r.passwords ? T(', mots de passe chiffrés compris.') : T(', sans les mots de passe.')), 'ok');
+      } catch (x) { fail(x); }
+    });
+  }
+  async function importConf() {
+    try {
+      const f = await call('conf:pick');
+      if (!f) return;
+      const when = f.date ? fmtDate(Date.parse(f.date)) : '';
+      const r = await confirmBox({
+        title: T('Importer ') + f.sites + T(' site(s) ?'),
+        text: f.name + (when ? ' · ' + when : '') + (f.version ? ' · EBSoftFTP ' + f.version : '') + '. ' + (f.sites - f.known) + T(' nouveau(x), ') + f.known + T(' déjà présent(s) qui seront mis à jour. ') + f.favs + T(' favori(s) seront ajoutés. Rien n\'est supprimé.') + (f.passwords ? '' : T(' Ce fichier ne contient pas de mots de passe.')),
+        ok: T('Importer')
+      });
+      if (r !== 'ok') return;
+      let phrase = '';
+      if (f.passwords) {
+        phrase = await promptBox({ title: T('Phrase secrète de la sauvegarde'), label: T('Laissez vide pour importer sans les mots de passe'), password: true, ok: T('Importer') });
+        if (phrase === null) return;
+      }
+      const d = await call('conf:import', { phrase });
+      S.sites = await call('sites:list'); S.bookmarks = (await call('prefs:get', 'bookmarks')) || {}; S.favNames = (await call('prefs:get', 'favNames')) || {};
+      renderSidebar(); renderMain();
+      toast(d.added + T(' site(s) ajouté(s), ') + d.updated + T(' mis à jour') + (d.passwords ? ', ' + d.passwords + T(' mot(s) de passe repris.') : '.'), 'ok');
+    } catch (x) { fail(x); }
+  }
   function xferSettings() { return settingsModal(); }
   function settingsModal() {
     if ($('.modal.settings')) return;
@@ -916,6 +960,7 @@
       '<div class="field"><label class="check"><input type="checkbox" data-hidden' + (st.hidden ? ' checked' : '') + T('>Afficher les fichiers cachés (.htaccess, .env…)</label></div>') +
       T('<div class="field"><label>Éditeur externe</label><div class="set-row"><span class="set-val" data-ext>') + extLabel() + T('</span><button type="button" class="btn sm" data-pickext>Choisir…</button><button type="button" class="btn sm ghost" data-noext>Par défaut</button></div><small>Utilisé par « Ouvrir dans… » ; chaque enregistrement est renvoyé sur le serveur.</small></div></div>') +
       (S.info.win ? '' : T('<h3 class="set-h">Autorisations macOS</h3><div class="form"><div class="field"><div class="set-row"><span class="set-val">Accès au Bureau, Documents, disques externes…</span><button type="button" class="btn sm" data-perms>Autoriser…</button></div></div></div>')) +
+      '<h3 class="set-h">' + T('Sauvegarde') + '</h3><div class="form"><div class="field"><div class="set-row"><span class="set-val">' + T('Sites et favoris, pour une sauvegarde ou un autre poste') + '</span><button type="button" class="btn sm" data-export>' + T('Exporter…') + '</button><button type="button" class="btn sm" data-import>' + T('Importer…') + '</button></div></div></div>' +
       T('<h3 class="set-h">Transferts</h3><div class="form">') +
       T('<div class="field"><label>Connexions simultanées par serveur</label>') + seg('maxConn', [1, 2, 3, 4, 5, 6, 8].map((n) => [n, String(n)]), c.maxConn) + T('<small>Certains hébergeurs limitent le nombre de connexions FTP : réduisez si des transferts sont refusés.</small></div>') +
       T('<div class="field s3"><label>Limite d\'envoi (Ko/s)</label><input class="in mono" data-k="limitUp" inputmode="numeric" value="') + (c.limitUp || '') + T('" placeholder="illimité"></div>') +
@@ -934,6 +979,8 @@
         if (r && r.length) { st.ext = r[0].path; $('[data-ext]', layer).innerHTML = extLabel(); }
         return;
       }
+      if (e.target.closest('[data-export]')) return exportConf();
+      if (e.target.closest('[data-import]')) return importConf();
       if (e.target.closest('[data-perms]')) return permsHelp();
       if (e.target.closest('[data-upd]')) return checkUpdate(true);
       if (e.target.closest('[data-tryfx]')) { if (st.sound) beep('done', true); if (st.anim) confetti(true); return; }
@@ -1086,7 +1133,7 @@
     const list = (await call('local:places').catch(() => [])).map((p, i) => [p, i]).sort((a, b) => { const x = ORDER.indexOf(a[0].group), y = ORDER.indexOf(b[0].group); return ((x < 0 ? 9 : x) - (y < 0 ? 9 : y)) || (a[1] - b[1]); }).map((x) => x[0]);
     const items = []; let g = '';
     const favs = S.bookmarks[favKey(pane)] || [];
-    if (favs.length) { items.push({ head: T('Mes favoris') }); favs.forEach((f) => items.push({ label: pbase(f) || disp(f), icon: 'star', fn: () => load(pane, f) })); items.push('-'); }
+    if (favs.length) { items.push({ head: T('Mes favoris') }); favs.forEach((f) => items.push({ label: favName(favKey(pane), f) || pbase(f) || disp(f), icon: 'star', fn: () => load(pane, f) })); items.push('-'); }
     list.forEach((p) => { if (p.group !== g) { if (g) items.push('-'); g = p.group; items.push({ head: g }); } items.push({ label: p.label, icon: p.icon, fn: () => load(pane, p.path) }); });
     items.push('-', { label: T('Choisir un dossier…'), icon: 'search', fn: () => call('dialog:pick', { dirs: true, defaultPath: pane.path }).then((r) => { if (r.length) load(pane, r[0].path); }) });
     showMenu(x, y, items);
@@ -1145,16 +1192,55 @@
       load(pane, null, true);
     });
   }
+  // Nom donné à un favori (facultatif) : S.favNames[clé][chemin]
+  const favName = (key, p) => ((S.favNames[key] || {})[p] || '').trim();
+  const setFavName = (key, p, name) => { const m = S.favNames[key] || (S.favNames[key] = {}); if (name && name.trim()) m[p] = name.trim(); else delete m[p]; savePref('favNames', S.favNames); };
+  function favManager(pane) {
+    const key = favKey(pane), loc = isLoc(pane);
+    let list = (S.bookmarks[key] || []).slice();
+    const rows = () => list.map((p, i) => '<div class="fav-row" data-i="' + i + '"><input class="in" data-n placeholder="' + esc(pbase(p) || p) + '" value="' + esc(favName(key, p)) + '" spellcheck="false"><span class="fav-path" title="' + esc(loc ? disp(p) : p) + '">' + esc(loc ? disp(p) : p) + '</span>' +
+      '<button type="button" class="ib" data-up title="' + T('Monter') + '"' + (i ? '' : ' disabled') + '>' + icon('up', 15) + '</button><button type="button" class="ib" data-del title="' + T('Retirer des favoris') + '">' + icon('trash', 15) + '</button></div>').join('') ||
+      '<div class="fav-none">' + T('Aucun favori pour l\'instant') + '</div>';
+    const layer = pushLayer('<div class="modal"><div class="modal-head"><h2>' + T('Favoris sur ') + esc(loc ? HERE().toLowerCase() : srv(pane).label) + '</h2><span class="sp"></span><button class="ib" data-x>' + icon('x') + '</button></div>' +
+      '<div class="modal-body"><p class="fav-hint">' + T('Donnez un nom à un favori pour le retrouver plus vite ; sans nom, son chemin est affiché.') + '</p><div class="fav-list">' + rows() + '</div></div>' +
+      T('<div class="modal-foot"><span class="sp"></span><button class="btn" data-x>Annuler</button><button class="btn primary" data-ok>Enregistrer</button></div></div>'), () => popLayer(layer));
+    const names = {}; list.forEach((p) => { names[p] = favName(key, p); });
+    const keep = () => $$('.fav-row', layer).forEach((r) => { names[list[+r.dataset.i]] = $('[data-n]', r).value; });
+    const redraw = () => { $('.fav-list', layer).innerHTML = rows(); $$('.fav-row', layer).forEach((r) => { $('[data-n]', r).value = names[list[+r.dataset.i]] || ''; }); };
+    layer.addEventListener('click', (e) => {
+      const row = e.target.closest('.fav-row'), i = row ? +row.dataset.i : -1;
+      if (row && e.target.closest('[data-del]')) { keep(); list.splice(i, 1); return redraw(); }
+      if (row && e.target.closest('[data-up]') && i > 0) { keep(); list.splice(i - 1, 0, list.splice(i, 1)[0]); return redraw(); }
+      if (e.target.closest('[data-x]')) return popLayer(layer);
+      if (!e.target.closest('[data-ok]')) return;
+      keep();
+      S.bookmarks[key] = list; savePref('bookmarks', S.bookmarks);
+      S.favNames[key] = {}; list.forEach((p) => { if ((names[p] || '').trim()) S.favNames[key][p] = names[p].trim(); });
+      savePref('favNames', S.favNames);
+      popLayer(layer); renderPane(pane); toast(T('Favoris enregistrés'), 'ok');
+    });
+  }
   function favMenu(pane, x, y) {
     const key = favKey(pane), list = S.bookmarks[key] || [], here = list.includes(pane.path);
     const items = [{ head: isLoc(pane) ? T('Favoris sur ') + HERE().toLowerCase() : T('Favoris sur ') + srv(pane).label }];
-    list.forEach((p) => items.push({ label: isLoc(pane) ? disp(p) : p, icon: 'star', fn: () => load(pane, p) }));
+    list.forEach((p) => { const n = favName(key, p), shown = isLoc(pane) ? disp(p) : p; items.push({ label: n ? n + '  ·  ' + shown : shown, icon: 'star', fn: () => load(pane, p) }); });
     if (isLoc(pane)) items.push('-', { label: S.info.win ? T('Lecteurs de ce PC') : T('Disques, clés USB et partages réseau'), icon: 'server', fn: () => load(pane, vols()) }, { label: T('Dossier personnel'), icon: 'home', fn: () => load(pane, S.info.home) });
     if (!list.length) items.push({ label: T('Aucun favori pour l\'instant'), icon: 'star', off: true });
-    items.push('-', { label: here ? T('Retirer ce dossier des favoris') : T('Ajouter ce dossier aux favoris'), icon: here ? 'x' : 'plus', fn: () => {
-      S.bookmarks[key] = here ? list.filter((p) => p !== pane.path) : list.concat(pane.path);
+    items.push('-', { label: here ? T('Retirer ce dossier des favoris') : T('Ajouter ce dossier aux favoris…'), icon: here ? 'x' : 'plus', fn: async () => {
+      const p = pane.path;
+      if (here) { S.bookmarks[key] = list.filter((q) => q !== p); setFavName(key, p, ''); }
+      else {
+        const name = await promptBox({ title: T('Ajouter aux favoris'), label: T('Nom du favori (facultatif) : ') + (isLoc(pane) ? disp(p) : p), value: '', ok: T('Ajouter') });
+        if (name === null) return;
+        S.bookmarks[key] = (S.bookmarks[key] || []).concat(p); setFavName(key, p, name);
+      }
       savePref('bookmarks', S.bookmarks); renderPane(pane);
     } });
+    if (here) items.push({ label: T('Nommer ce favori…'), icon: 'edit', fn: async () => {
+      const name = await promptBox({ title: T('Nommer ce favori'), label: isLoc(pane) ? disp(pane.path) : pane.path, value: favName(key, pane.path), ok: T('Enregistrer') });
+      if (name !== null) setFavName(key, pane.path, name);
+    } });
+    if (list.length) items.push({ label: T('Gérer les favoris…'), icon: 'more', fn: () => favManager(pane) });
     showMenu(x, y, items);
   }
 
@@ -1954,15 +2040,15 @@
   async function init() {
     S.info = await call('app:info'); sysDark = S.info.dark;
     document.body.classList.toggle('win', !!S.info.win);
-    const [sites, theme, layout, hidden, bookmarks, lastLocal, split, dockH, lastQuick, xcfg, extEditor, lastLocal2, lastDown, skin, zoom, sideHidden, fx, stats, accent, bg, swap] = await Promise.all([
+    const [sites, theme, layout, hidden, bookmarks, lastLocal, split, dockH, lastQuick, xcfg, extEditor, lastLocal2, lastDown, skin, zoom, sideHidden, fx, stats, accent, bg, swap, favNames] = await Promise.all([
       call('sites:list'), call('prefs:get', 'theme'), call('prefs:get', 'layout'), call('prefs:get', 'hidden'), call('prefs:get', 'bookmarks'),
-      call('prefs:get', 'lastLocal'), call('prefs:get', 'split'), call('prefs:get', 'dockH'), call('prefs:get', 'lastQuick'), call('prefs:get', 'xfer'), call('prefs:get', 'extEditor'), call('prefs:get', 'lastLocal2'), call('prefs:get', 'lastDown'), call('prefs:get', 'skin'), call('prefs:get', 'zoom'), call('prefs:get', 'sideHidden'), call('prefs:get', 'fx'), call('prefs:get', 'stats'), call('prefs:get', 'accent'), call('prefs:get', 'bg'), call('prefs:get', 'swap')]);
+      call('prefs:get', 'lastLocal'), call('prefs:get', 'split'), call('prefs:get', 'dockH'), call('prefs:get', 'lastQuick'), call('prefs:get', 'xfer'), call('prefs:get', 'extEditor'), call('prefs:get', 'lastLocal2'), call('prefs:get', 'lastDown'), call('prefs:get', 'skin'), call('prefs:get', 'zoom'), call('prefs:get', 'sideHidden'), call('prefs:get', 'fx'), call('prefs:get', 'stats'), call('prefs:get', 'accent'), call('prefs:get', 'bg'), call('prefs:get', 'swap'), call('prefs:get', 'favNames')]);
     S.sites = sites; S.theme = theme || 'auto'; S.layout = layout || 'dual'; S.hidden = hidden !== false;
-    S.bookmarks = bookmarks || {}; S.lastLocal = lastLocal || ''; S.split = split || 1; S.dock.h = dockH || 230; S.lastQuick = lastQuick || ''; S.xcfg = Object.assign(S.xcfg, xcfg || {}); S.extEditor = extEditor || ''; S.lastLocal2 = lastLocal2 || ''; S.lastDown = lastDown || ''; S.swap = !!swap; S.skin = skin || 'aurore'; S.fx = Object.assign(S.fx, fx || {}); if (stats && stats.up) S.stats = Object.assign(S.stats, stats); S.accent = accent || ''; S.bg = bg || 'waves'; S.sideHidden = !!sideHidden; document.body.classList.toggle('noside', S.sideHidden); S.zoom = zoom || 1; if (S.zoom !== 1) call('ui:zoom', S.zoom).catch(() => {});
+    S.bookmarks = bookmarks || {}; S.lastLocal = lastLocal || ''; S.split = split || 1; S.dock.h = dockH || 230; S.lastQuick = lastQuick || ''; S.xcfg = Object.assign(S.xcfg, xcfg || {}); S.extEditor = extEditor || ''; S.lastLocal2 = lastLocal2 || ''; S.lastDown = lastDown || ''; S.swap = !!swap; S.favNames = favNames || {}; S.skin = skin || 'aurore'; S.fx = Object.assign(S.fx, fx || {}); if (stats && stats.up) S.stats = Object.assign(S.stats, stats); S.accent = accent || ''; S.bg = bg || 'waves'; S.sideHidden = !!sideHidden; document.body.classList.toggle('noside', S.sideHidden); S.zoom = zoom || 1; if (S.zoom !== 1) call('ui:zoom', S.zoom).catch(() => {});
     applyTheme(); applyAccent();
     renderSidebar(); renderTopbar(); renderMain(); renderDock();
     setTimeout(() => checkUpdate(false), 2500); // sans bloquer le démarrage
   }
-  window.__app = { S, tab, linkLeft, unlinkLeft, checkUpdate, openSession, statsModal, actCompare, actBackups, actDirSize, openLocal, quickLook, serverCopy, toggleWatch, openExternal, xferSettings, actChmod, quickGo, openDock, doCmd, siteEditor, syncModal, openEditor, load, transfer, openTermAt };
+  window.__app = { S, tab, exportConf, importConf, favManager, favMenu, linkLeft, unlinkLeft, checkUpdate, openSession, statsModal, actCompare, actBackups, actDirSize, openLocal, quickLook, serverCopy, toggleWatch, openExternal, xferSettings, actChmod, quickGo, openDock, doCmd, siteEditor, syncModal, openEditor, load, transfer, openTermAt };
   init().catch(fail);
 })();

@@ -1,1 +1,1 @@
-A server in each column to copy from one host to another, swappable columns, new Ochre theme background, English interface, update check.
+Named, reorderable favourites, export and import of sites and favourites (Settings → Backup), a server in each column, new Ochre theme background.

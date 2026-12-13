@@ -1,1 +1,1 @@
-Un serveur dans chaque colonne pour copier d'un hébergement à un autre, colonnes inversables, nouveau fond du thème Ocre, interface en anglais, vérification des mises à jour.
+Favoris nommés et réorganisables, export et import des sites et favoris (Réglages → Sauvegarde), un serveur dans chaque colonne, nouveau fond du thème Ocre.

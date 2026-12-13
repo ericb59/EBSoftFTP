@@ -16,7 +16,7 @@ const CHANNELS = [
   'fs:list', 'fs:mkdir', 'fs:rename', 'fs:chmod', 'fs:exists', 's3:presign', 'web:check', 'fs:delete', 'fs:newfile', 'fs:read', 'fs:write',
   'fs:chmodr', 'fs:preview', 'ext:open', 'watch:start', 'watch:stop', 'xfer:config',
   'xfer:enqueue', 'xfer:pause', 'xfer:resume', 'xfer:cancel', 'xfer:retry', 'xfer:clear', 'sync:compare',
-  'term:open', 'term:close', 'dialog:pick', 'local:stat', 'local:places', 'fs:duplicate', 'shell:open', 'shell:reveal', 'sys:privacy', 'ui:zoom', 'win:cursorOut', 'drop:where', 'fs:dirsize', 'backup:list', 'backup:restore', 'backup:reveal', 'ui:progress', 'ui:notify', 'update:check', 'update:open', 'i18n:set'
+  'term:open', 'term:close', 'dialog:pick', 'local:stat', 'local:places', 'fs:duplicate', 'shell:open', 'shell:reveal', 'sys:privacy', 'ui:zoom', 'win:cursorOut', 'drop:where', 'fs:dirsize', 'backup:list', 'backup:restore', 'backup:reveal', 'ui:progress', 'ui:notify', 'conf:export', 'conf:pick', 'conf:import', 'update:check', 'update:open', 'i18n:set'
 ];
 const EVENTS = ['log', 'xfer:update', 'xfer:done', 'term:data', 'term:exit', 'theme', 'menu', 'ext:saved', 'watch:sent'];
 
