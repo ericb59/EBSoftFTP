@@ -1,0 +1,96 @@
+{
+  "name": "ebsoftftp",
+  "productName": "EBSoftFTP",
+  "version": "1.0.12",
+  "description": "Client FTP / FTPS / SFTP / SMB pour macOS avec terminal SSH et éditeur intégrés",
+  "main": "src/main/main.js",
+  "author": "EBSoft",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "bump": "node scripts/bump.js",
+    "mac": "electron-builder --mac dir && (for i in 1 2 3 4 5; do xattr -cr dist/mac-arm64/EBSoftFTP.app; codesign --force --deep -s - dist/mac-arm64/EBSoftFTP.app && break; sleep 2; done) && codesign --verify --deep dist/mac-arm64/EBSoftFTP.app",
+    "win": "electron-builder --win --x64 -c.npmRebuild=false",
+    "pack": "node scripts/bump.js && npm run mac && npm run dmg",
+    "pack:win": "node scripts/bump.js && npm run win",
+    "release": "node scripts/bump.js && npm run mac && npm run dmg && npm run win",
+    "dist": "npm run pack",
+    "dmg": "electron-builder --mac dmg --arm64 --prepackaged dist/mac-arm64/EBSoftFTP.app && codesign --verify --deep dist/mac-arm64/EBSoftFTP.app",
+    "site": "node scripts/site.js"
+  },
+  "dependencies": {
+    "@xterm/addon-fit": "^0.10.0",
+    "@xterm/xterm": "^5.5.0",
+    "basic-ftp": "^5.0.5",
+    "codemirror": "^5.65.18",
+    "ssh2": "^1.16.0"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "ftp-srv": "^4.6.3"
+  },
+  "build": {
+    "appId": "fr.ebsoft.ftp",
+    "productName": "EBSoftFTP",
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "target": [
+        "dir"
+      ],
+      "icon": "build/icon.icns",
+      "identity": null,
+      "extendInfo": {
+        "NSAppleEventsUsageDescription": "EBSoftFTP demande au Finder de placer des fichiers dans la Corbeille.",
+        "NSDesktopFolderUsageDescription": "EBSoftFTP affiche et transfère les fichiers de votre Bureau.",
+        "NSDocumentsFolderUsageDescription": "EBSoftFTP affiche et transfère les fichiers de votre dossier Documents.",
+        "NSDownloadsFolderUsageDescription": "EBSoftFTP affiche et transfère les fichiers de votre dossier Téléchargements.",
+        "NSRemovableVolumesUsageDescription": "EBSoftFTP affiche et transfère les fichiers de vos disques externes.",
+        "NSNetworkVolumesUsageDescription": "EBSoftFTP affiche et transfère les fichiers de vos volumes réseau.",
+        "NSLocalNetworkUsageDescription": "EBSoftFTP se connecte aux serveurs de votre réseau local (NAS, TrueNAS, autres postes)."
+      }
+    },
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "files": [
+        "!node_modules/ssh2/lib/protocol/crypto/build/**",
+        "!node_modules/cpu-features/build/**"
+      ]
+    },
+    "portable": {
+      "artifactName": "EBSoftFTP-${version}-portable.exe"
+    },
+    "nsis": {
+      "artifactName": "EBSoftFTP-${version}-installation.exe",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "language": "1036",
+      "shortcutName": "EBSoftFTP"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "buildVersion": "12",
+    "dmg": {
+      "artifactName": "EBSoftFTP-${version}-mac.dmg",
+      "title": "EBSoftFTP ${version}",
+      "writeUpdateInfo": false
+    }
+  }
+}

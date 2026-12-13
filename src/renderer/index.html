@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:">
+<title>EBSoftFTP</title>
+<link rel="stylesheet" href="../../node_modules/codemirror/lib/codemirror.css">
+<link rel="stylesheet" href="../../node_modules/codemirror/addon/dialog/dialog.css">
+<link rel="stylesheet" href="../../node_modules/@xterm/xterm/css/xterm.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app">
+  <aside id="sidebar"></aside>
+  <section id="stage">
+    <header id="topbar"></header>
+    <main id="main"></main>
+    <footer id="dock"></footer>
+  </section>
+</div>
+<div id="overlay"></div>
+<div id="menu"></div>
+<div id="toasts"></div>
+
+<script src="../../node_modules/codemirror/lib/codemirror.js"></script>
+<script src="../../node_modules/codemirror/addon/mode/simple.js"></script>
+<script src="../../node_modules/codemirror/addon/dialog/dialog.js"></script>
+<script src="../../node_modules/codemirror/addon/search/searchcursor.js"></script>
+<script src="../../node_modules/codemirror/addon/search/search.js"></script>
+<script src="../../node_modules/codemirror/addon/edit/matchbrackets.js"></script>
+<script src="../../node_modules/codemirror/addon/edit/closebrackets.js"></script>
+<script src="../../node_modules/codemirror/addon/selection/active-line.js"></script>
+<script src="../../node_modules/codemirror/mode/xml/xml.js"></script>
+<script src="../../node_modules/codemirror/mode/javascript/javascript.js"></script>
+<script src="../../node_modules/codemirror/mode/css/css.js"></script>
+<script src="../../node_modules/codemirror/mode/htmlmixed/htmlmixed.js"></script>
+<script src="../../node_modules/codemirror/mode/clike/clike.js"></script>
+<script src="../../node_modules/codemirror/mode/php/php.js"></script>
+<script src="../../node_modules/codemirror/mode/shell/shell.js"></script>
+<script src="../../node_modules/codemirror/mode/yaml/yaml.js"></script>
+<script src="../../node_modules/codemirror/mode/markdown/markdown.js"></script>
+<script src="../../node_modules/codemirror/mode/sql/sql.js"></script>
+<script src="../../node_modules/codemirror/mode/properties/properties.js"></script>
+<script src="../../node_modules/codemirror/mode/python/python.js"></script>
+<script src="../../node_modules/@xterm/xterm/lib/xterm.js"></script>
+<script src="../../node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
+<script src="../shared/en.js"></script>
+<script src="../shared/i18n.js"></script>
+<script src="icons.js"></script>
+<script src="app.js"></script>
+<script src="waves.js"></script>
+</body>
+</html>
