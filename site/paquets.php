@@ -44,6 +44,15 @@ function dernier_fichier(string $sousDossier, string $suffixe): ?array
     return $trouve;
 }
 
+/**
+ * Lien compté vers un paquet (voir telecharger.php). $maj : lien proposé par l'application.
+ * Exemple : telecharger.php/mac/EBSoftFTP-1.0.16-mac.dmg
+ */
+function lien_compte(array $f, bool $maj = false): string
+{
+    return 'telecharger.php/' . ($maj ? 'maj/' : '') . substr($f['url'], strlen(DOSSIER_PAQUETS) + 1);
+}
+
 /** Les trois paquets en ligne : ['mac' => ?array, 'win' => ?array, 'portable' => ?array]. */
 function paquets(): array
 {

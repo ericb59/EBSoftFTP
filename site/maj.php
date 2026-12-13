@@ -17,7 +17,7 @@ $reponse = [
 foreach ($paquets as $cle => $f) {
     // seuls les paquets de la dernière version sont proposés
     $reponse[$cle] = ($f !== null && $f['version'] === $derniere['version'])
-        ? ['file' => $f['url'], 'size' => $f['taille']]
+        ? ['file' => lien_compte($f, true), 'size' => $f['taille']] // le téléchargement est compté, voir telecharger.php
         : null;
 }
 

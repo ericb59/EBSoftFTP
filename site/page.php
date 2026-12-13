@@ -47,7 +47,7 @@ function ligne_paquet(?array $f, string $os, string $titre, string $detail): str
     }
     return '<li data-os="' . $os . '"><span class="perm">-rwxr-xr-x</span><span class="sz">' . taille_lisible($f['taille']) . '</span>'
         . '<span class="nm"><b>' . e($titre) . '</b><small>' . e($f['nom']) . ' · ' . e($detail) . '</small></span>'
-        . '<a class="go" data-dl href="' . e($GLOBALS['base'] . $f['url']) . '" download>' . t('Télécharger', 'Download') . '</a></li>';
+        . '<a class="go" data-dl href="' . e($GLOBALS['base'] . lien_compte($f)) . '" rel="nofollow" download>' . t('Télécharger', 'Download') . '</a></li>';
 }
 
 $paquets = paquets();
@@ -363,8 +363,8 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: s
       ) ?></p>
       <div class="cta">
         <?php if ($principal !== null): ?>
-        <a class="big" id="principal" data-dl href="<?= e($base . $principal['url']) ?>" download
-           data-win="<?= $win ? e($base . $win['url']) : '' ?>" data-win-t="<?= $win ? taille_lisible($win['taille']) : '' ?>">
+        <a class="big" id="principal" data-dl href="<?= e($base . lien_compte($principal)) ?>" rel="nofollow" download
+           data-win="<?= $win ? e($base . lien_compte($win)) : '' ?>" data-win-t="<?= $win ? taille_lisible($win['taille']) : '' ?>">
           <b><?= $mac ? t('Télécharger pour Mac', 'Download for Mac') : t('Télécharger pour Windows', 'Download for Windows') ?></b>
           <small><?= $mac ? 'Apple Silicon · ' . taille_lisible($mac['taille']) : t('64 bits · ', '64-bit · ') . taille_lisible($principal['taille']) ?></small>
         </a>
@@ -387,7 +387,7 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: s
     <ul class="zero" aria-label="<?= t('Gratuit et sans traçage', 'Free and tracker-free') ?>">
       <li><b>0 €</b><span><?= t('Gratuit, en entier. Pas de version Pro, pas d\'essai limité.', 'Free, all of it. No Pro edition, no limited trial.') ?></span></li>
       <li><b>0</b><span><?= t('compte à créer. On télécharge, on lance.', 'account to create. Download and run.') ?></span></li>
-      <li><b>0</b><span><?= t('traceur, statistique ou publicité, dans l\'application comme sur cette page.', 'trackers, analytics or ads, in the app and on this page.') ?></span></li>
+      <li><b>0</b><span><?= t('traceur ni publicité, dans l\'application comme sur cette page. Le site compte seulement les téléchargements.', 'trackers or ads, in the app and on this page. The site only counts downloads.') ?></span></li>
       <li><b>100 %</b><span><?= t('du code est public. Vérifiez par vous-même.', 'of the code is public. Check for yourself.') ?></span></li>
     </ul>
   </div>
@@ -422,8 +422,8 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: s
           '<b>Your computer on one side, the server on the other.</b> Drag from one to the other, or from a Finder or Explorer window, and back again. Pause, resume and speed limit included. Swap the columns with one click.'
       ) ?></p></li>
       <li><span class="perm">lrwxr-xr-x</span><span class="nm"><?= t('serveur → serveur', 'server → server') ?></span><p><?= t(
-          '<b>Un serveur dans chaque colonne.</b> Copiez d\'un hébergement à un autre sans rien ranger sur votre disque. Pratique le jour du déménagement.',
-          '<b>A server in each column.</b> Copy from one host to another without keeping anything on your disk. Handy on moving day.'
+          '<b>Un serveur dans chaque colonne.</b> Choisissez la source dans le menu de la colonne de gauche, puis copiez d\'un hébergement à un autre sans rien ranger sur votre disque. Pratique le jour du déménagement.',
+          '<b>A server in each column.</b> Pick the source from the left column\'s menu, then copy from one host to another without keeping anything on your disk. Handy on moving day.'
       ) ?></p></li>
       <li><span class="perm">-rwxr-xr-x</span><span class="nm">terminal.ssh</span><p><?= t(
           '<b>Un terminal dans la fenêtre</b>, ouvert dans le dossier affiché, en bas ou en plein écran. Plus besoin de jongler entre deux applications.',
@@ -438,12 +438,16 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: s
           '<b>“Who touched this file?”</b> Your copy and the server\'s side by side, differences in colour. Keep whichever you want.'
       ) ?></p></li>
       <li><span class="perm">-rwxr-xr-x</span><span class="nm"><?= t('synchro', 'sync') ?>.sh</span><p><?= t(
-          '<b>Seulement ce qui a changé.</b> Comparez deux dossiers, voyez les écarts, validez. Ou activez l\'envoi automatique à chaque enregistrement.',
-          '<b>Only what changed.</b> Compare two folders, review the differences, confirm. Or turn on automatic upload on every save.'
+          '<b>Seulement ce qui a changé.</b> Comparez deux dossiers, voyez les écarts, validez. Ou activez l\'envoi automatique à chaque enregistrement. Les .DS_Store et autres fichiers que macOS sème partout restent chez vous.',
+          '<b>Only what changed.</b> Compare two folders, review the differences, confirm. Or turn on automatic upload on every save. The .DS_Store and other files macOS scatters everywhere stay with you.'
       ) ?></p></li>
       <li><span class="perm">-rw-------</span><span class="nm"><?= t('filet', 'safety-net') ?>.bak</span><p><?= t(
           '<b>Une copie datée avant chaque écrasement</b>, si vous le souhaitez. La boulette du vendredi soir se rattrape en deux clics.',
           '<b>A dated copy before every overwrite</b>, if you want one. Friday-evening blunders are undone in two clicks.'
+      ) ?></p></li>
+      <li><span class="perm">-rw-------</span><span class="nm"><?= t('sauvegarde', 'backup') ?>.ebsoftftp.json</span><p><?= t(
+          '<b>Favoris nommés et sauvegarde chiffrée.</b> Donnez un nom à vos dossiers favoris, puis exportez sites et favoris dans un fichier protégé par une phrase secrète, à recharger sur un autre poste ou après une réinstallation.',
+          '<b>Named favourites and an encrypted backup.</b> Name your favourite folders, then export sites and favourites to a passphrase-protected file, ready to load on another computer or after a reinstall.'
       ) ?></p></li>
       <li><span class="perm">drwx------</span><span class="nm"><?= t('coffre', 'vault') ?>/</span><p><?= t(
           '<b>Mots de passe chiffrés</b> par le trousseau de macOS ou de Windows. Rien n\'est envoyé ailleurs que sur vos serveurs.',
@@ -505,8 +509,8 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: s
     <ul>
       <li><?= t('<b>Licence MIT.</b> Utilisation libre, y compris au travail.', '<b>MIT licence.</b> Free to use, at work too.') ?></li>
       <li><?= t('<b>Vos données restent chez vous.</b> Sites, mots de passe et statistiques ne quittent pas votre poste.', '<b>Your data stays with you.</b> Sites, passwords and statistics never leave your computer.') ?></li>
-      <li><?= t('<b>Une seule connexion hors de vos serveurs :</b> la recherche de mise à jour, qui demande à ce site le numéro de la dernière version. Elle transmet votre numéro de version et Mac ou Windows, rien d\'autre, et rien n\'est enregistré.', '<b>One single connection besides your servers:</b> the update check, which asks this site for the latest version number. It sends your version number and Mac or Windows, nothing else, and nothing is stored.') ?></li>
-      <li><?= t('<b>Cette page non plus ne vous suit pas :</b> aucun cookie, aucun script tiers, aucune police chargée ailleurs.', '<b>This page does not follow you either:</b> no cookies, no third-party scripts, no fonts loaded from elsewhere.') ?></li>
+      <li><?= t('<b>Une seule connexion hors de vos serveurs :</b> la recherche de mise à jour, qui demande à ce site le numéro de la dernière version. Elle transmet votre numéro de version et Mac ou Windows, rien d\'autre, et rien n\'est enregistré. Si vous téléchargez ensuite la mise à jour, ce téléchargement est compté comme ceux de cette page.', '<b>One single connection besides your servers:</b> the update check, which asks this site for the latest version number. It sends your version number and Mac or Windows, nothing else, and nothing is stored. If you then download the update, that download is counted like those on this page.') ?></li>
+      <li><?= t('<b>Cette page non plus ne vous suit pas :</b> aucun cookie, aucun script tiers, aucune police chargée ailleurs. Seuls les téléchargements sont comptés, par jour, par version et par système, sans adresse IP ni rien qui vous identifie.', '<b>This page does not follow you either:</b> no cookies, no third-party scripts, no fonts loaded from elsewhere. Only downloads are counted, per day, version and system, with no IP address or anything that identifies you.') ?></li>
       <li><?= t('<b>Français et anglais</b>, selon la langue de votre système ou votre choix.', '<b>English and French</b>, following your system language or your own choice.') ?></li>
       <li><?= t('<b>Un bug, une idée ?</b> Ouvrez un ticket sur GitHub.', '<b>A bug, an idea?</b> Open an issue on GitHub.') ?></li>
     </ul>
