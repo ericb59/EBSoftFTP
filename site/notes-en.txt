@@ -1,1 +1,1 @@
-Right-click a site to see its favourites: one click connects and opens the folder. The icon at the start of the path opens manual path entry, Places button removed (everything is in the Source menu).
+Reliable pause and cancel for transfers: buttons respond on the first click, act on the whole batch and stay visible when the panel is folded. While paused, “Empty queue” removes everything that was waiting.

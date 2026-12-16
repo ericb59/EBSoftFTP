@@ -611,3 +611,8 @@ body.has-update .side-foot .ver::after { content: ""; position: absolute; right:
 /* ------------------------------------------------- début du chemin : ouvre la saisie manuelle */
 .crumb-edit { height: 22px; padding: 0 8px; border-radius: 7px; background: var(--card-3); color: var(--muted); display: inline-flex; align-items: center; cursor: text; flex: none; }
 .crumb-edit:hover { background: var(--accent-soft); color: var(--accent); }
+
+/* ------------------------------------------------- pause et annulation de toute la série */
+.xall { height: 28px; padding: 0 11px; margin-right: 6px; border: 0; border-radius: 8px; background: var(--card-3); color: var(--text); font: inherit; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; flex: none; cursor: pointer; }
+.xall:hover { background: var(--accent-soft); color: var(--accent); }
+.xall.stop:hover { background: color-mix(in srgb, var(--red, #e5484d) 18%, transparent); color: var(--red, #e5484d); }

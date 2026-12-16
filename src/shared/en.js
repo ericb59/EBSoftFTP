@@ -712,5 +712,10 @@
  "Tout envoyer": "Send everything",
  "Fichiers système : .DS_Store, ._nom, .Spotlight-V100, Thumbs.db… Le deuxième choix écarte aussi .htaccess et .env. Un fichier que vous sélectionnez vous-même est toujours envoyé.": "System files: .DS_Store, ._name, .Spotlight-V100, Thumbs.db… The second choice also leaves out .htaccess and .env. A file you select yourself is always sent.",
  "Saisir un chemin": "Type a path",
- "Favori inaccessible : ": "Favourite not available: "
+ "Favori inaccessible : ": "Favourite not available: ",
+ "Reprendre tous les transferts": "Resume all transfers",
+ "Mettre en pause tous les transferts (les fichiers en cours reprendront où ils en étaient)": "Pause all transfers (files in progress will resume where they stopped)",
+ "Pause": "Pause",
+ "Vider la file": "Empty queue",
+ "Arrêter les fichiers en cours et vider la file d'attente": "Stop files in progress and empty the queue"
 });

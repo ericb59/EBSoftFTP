@@ -62,6 +62,9 @@ function frError(e) {
   return e instanceof Error ? e : new Error(m);
 }
 
+// Connexion condamnée par une pause ou une annulation (voir TransferManager.kill) : elle ne doit plus rien ouvrir.
+function alive(a) { if (a.dead) throw new Error(T('Connexion interrompue.')); }
+
 /* ------------------------------------------------------------------ SFTP */
 class SftpAdapter {
   constructor(cfg, ctx) { this.cfg = cfg; this.ctx = ctx; this.conn = null; this.sftp = null; this.resumeMargin = 4 * 1024 * 1024; }
@@ -127,8 +130,11 @@ class SftpAdapter {
   }
 
   async connect() {
+    alive(this);
     const conn = await this.openSsh();
+    if (this.dead) { try { conn.destroy(); } catch (e) {} alive(this); }
     const sftp = await new Promise((res, rej) => conn.sftp((e, s) => (e ? rej(e) : res(s))));
+    if (this.dead) { try { conn.destroy(); } catch (e) {} alive(this); }
     this.conn = conn; this.sftp = sftp;
     // « lost » est rejetée dès que la connexion tombe : un transfert en cours échoue au lieu de rester figé.
     let lose;
@@ -233,8 +239,9 @@ class FtpAdapter {
   clone() { return new FtpAdapter(this.cfg, this.ctx); }
 
   async connect() {
+    alive(this);
     const cfg = this.cfg;
-    const client = new ftp.Client(30000);
+    const client = this.opening = new ftp.Client(30000);
     let secure = false;
     if (cfg.protocol === 'ftps') secure = cfg.ftpsMode === 'implicit' ? 'implicit' : true;
     try {
@@ -246,7 +253,8 @@ class FtpAdapter {
         secure,
         secureOptions: secure ? { rejectUnauthorized: !cfg.allowSelfSigned } : undefined
       });
-    } catch (e) { client.close(); throw frError(e); }
+    } catch (e) { client.close(); throw frError(e); } finally { this.opening = null; }
+    if (this.dead) { client.close(); alive(this); }
     this.client = client;
   }
 
@@ -262,7 +270,7 @@ class FtpAdapter {
 
   async ensure() { return this.run(async () => {}); }
   close() { if (this.client) { try { this.client.close(); } catch (e) {} this.client = null; } }
-  abort() { this.close(); }
+  abort() { if (this.opening) { try { this.opening.close(); } catch (e) {} } this.close(); }
 
   home() { return this.run((c) => c.pwd()); }
 
@@ -395,6 +403,7 @@ class FsAdapter {
 
   async copy(src, dst, onProgress, o) {
     o = o || {};
+    alive(this);
     const rs = fs.createReadStream(src, { start: o.start || 0 }), ws = fs.createWriteStream(dst, wopts(o.start));
     this.active = [rs, ws];
     try { await pipe(rs, meter(o.start, onProgress, o.limiter), ws); } finally { this.active = null; }
@@ -519,6 +528,7 @@ class DavAdapter {
   // Ouvre une requête ; résout avec la réponse (flux non consommé).
   open(method, p, headers, body) {
     return new Promise((res, rej) => {
+      alive(this);
       const req = this.lib.request({
         host: this.cfg.host, port: this.port, method, path: davEnc(p), headers: this.headers(headers),
         agent: this.agent, rejectUnauthorized: !this.cfg.allowSelfSigned, timeout: 30000

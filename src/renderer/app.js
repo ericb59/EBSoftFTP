@@ -1628,31 +1628,51 @@
     renderDockHead();
     if (S.dock.open) { if (S.dock.tab === 'xfer') renderXfer(); else if (S.dock.tab === 'log') renderLogs(); else showTerm(true); }
   }
+  let headHtml = '';
   function renderDockHead() {
-    const c = S.xfer.counts, act = (c.running || 0) + (c.pending || 0), tb = S.dock.tab, open = S.dock.open;
+    const c = S.xfer.counts, act = (c.running || 0) + (c.pending || 0), busy = act || c.folders, tb = S.dock.tab, open = S.dock.open;
     const seg = (k, ic, label, extra) => '<button class="' + (tb === k && open ? 'on' : '') + '" data-dtab="' + k + '">' + icon(ic, 15) + label + (extra || '') + '</button>';
     let sum = '';
     if (act) sum = (S.xfer.paused ? T('En pause · ') : '') + act + T(' fichier') + (act > 1 ? 's' : '') + T(' restant') + frs(act) + ' · ' + fmtSize(S.xfer.bytesDone) + ' / ' + fmtSize(S.xfer.bytesTotal) + (S.xfer.speed ? ' · ' + fmtSize(S.xfer.speed) + '/s' : '');
+    else if (c.folders) sum = (S.xfer.paused ? T('En pause · ') : '') + T('Exploration du dossier…');
     else if (c.error) sum = c.error + T(' échec') + (c.error > 1 ? 's' : '');
     else if (c.done) sum = c.done + T(' transfert') + (c.done > 1 ? 's' : '') + T(' terminé') + frs(c.done);
     let tools = '';
+    // Toute la série d'un coup, visible aussi panneau replié ou sur un autre onglet
+    if (busy) {
+      const p = S.xfer.paused;
+      tools += '<button class="xall" data-x="' + (p ? 'resume' : 'pause') + '" title="' + (p ? T('Reprendre tous les transferts') : T('Mettre en pause tous les transferts (les fichiers en cours reprendront où ils en étaient)')) + '">' + icon(p ? 'play' : 'pause', 14) + (p ? T('Reprendre') : T('Pause')) + '</button>' +
+        '<button class="xall stop" data-x="cancel" title="' + T('Arrêter les fichiers en cours et vider la file d\'attente') + '">' + icon('x', 14) + (p ? T('Vider la file') : T('Tout annuler')) + '</button>';
+    }
     if (open && tb === 'xfer') {
-      if (act) tools += '<button class="ib" data-x="' + (S.xfer.paused ? 'resume' : 'pause') + '" title="' + (S.xfer.paused ? T('Reprendre') : T('Mettre en pause (les fichiers en cours reprendront où ils en étaient)')) + '">' + icon(S.xfer.paused ? 'play' : 'pause', 16) + T('</button><button class="ib" data-x="cancel" title="Tout annuler">') + icon('x', 16) + '</button>';
       if (c.error) tools += T('<button class="ib" data-x="retry" title="Relancer les échecs">') + icon('retry', 16) + '</button>';
       tools += T('<button class="ib" data-x="xcfg" title="Réglages : connexions simultanées, limite de débit">') + icon('gear', 16) + '</button>';
       if (c.done || c.error || c.canceled) tools += T('<button class="ib" data-x="clear" title="Effacer les transferts terminés">') + icon('broom', 16) + '</button>';
     } else if (open && tb === 'term' && tab() && tab().term) tools += T('<button class="ib" data-x="reterm" title="Nouveau terminal">') + icon('retry', 16) + '</button>';
     else if (open && tb === 'log') tools += T('<button class="ib" data-x="clearlog" title="Effacer le journal">') + icon('broom', 16) + '</button>';
-    $('.dock-head', dock).innerHTML = '<div class="seg">' + seg('xfer', 'swap', T('Transferts'), act ? '<span class="count">' + act + '</span>' : '') + seg('term', 'terminal', 'Terminal') + seg('log', 'log', T('Journal')) + '</div>' +
-      '<span class="dock-sum">' + sum + '</span><span class="sp"></span>' + tools + (open ? '<button class="ib" data-x="full" title="' + (S.dock.full ? T('Quitter le plein écran') : T('Plein écran')) + ' (' + (S.info.win ? T('Ctrl+Maj+F') : '⇧⌘F') + ')">' + icon(S.dock.full ? 'shrink' : 'expand', 16) + '</button>' : '') + '<button class="ib" data-x="toggle" title="' + (open ? T('Replier') : T('Déplier')) + '">' + icon(open ? 'down' : 'up', 16) + '</button>';
+    const html = '<div class="seg">' + seg('xfer', 'swap', T('Transferts'), act ? '<span class="count"></span>' : '') + seg('term', 'terminal', 'Terminal') + seg('log', 'log', T('Journal')) + '</div>' +
+      '<span class="dock-sum"></span><span class="sp"></span>' + tools + (open ? '<button class="ib" data-x="full" title="' + (S.dock.full ? T('Quitter le plein écran') : T('Plein écran')) + ' (' + (S.info.win ? T('Ctrl+Maj+F') : '⇧⌘F') + ')">' + icon(S.dock.full ? 'shrink' : 'expand', 16) + '</button>' : '') + '<button class="ib" data-x="toggle" title="' + (open ? T('Replier') : T('Déplier')) + '">' + icon(open ? 'down' : 'up', 16) + '</button>';
+    // Les boutons restent en place tant qu'ils ne changent pas : remplacés sous le pointeur, ils perdaient le clic
+    if (html !== headHtml) { headHtml = html; $('.dock-head', dock).innerHTML = html; }
+    $('.dock-sum', dock).textContent = sum;
+    const cnt = $('.dock-head .count', dock); if (cnt) cnt.textContent = act;
     const pct = act && S.xfer.bytesTotal ? Math.max(2, 100 * S.xfer.bytesDone / S.xfer.bytesTotal) : 0;
     $('.dock-prog', dock).style.width = pct + '%';
   }
+  // Lignes conservées d'une mise à jour à l'autre (5 par seconde) : seuls la barre et le texte changent.
+  const xRows = new Map(); // id -> { el, key }
+  let xOrder = [], xHold = false, xLate = false;
   function renderXfer() {
     if (!S.dock.open || S.dock.tab !== 'xfer') return;
     const jobs = S.xfer.jobs;
-    if (!jobs.length) { xList.innerHTML = '<div class="dock-empty" style="height:' + (S.dock.h - 2) + T('px">Aucun transfert. Glissez des fichiers d\'un panneau à l\'autre.</div>'); return; }
-    xList.innerHTML = jobs.map((j) => {
+    if (!jobs.length) { xRows.clear(); xOrder = []; xList.innerHTML = '<div class="dock-empty" style="height:' + (S.dock.h - 2) + T('px">Aucun transfert. Glissez des fichiers d\'un panneau à l\'autre.</div>'); return; }
+    if (!xRows.size) xList.innerHTML = '';
+    const seen = new Set(jobs.map((j) => j.id));
+    // Pointeur sur la liste : l'ordre est figé, pour qu'un bouton ne glisse pas sous la souris au moment du clic
+    const frozen = xOrder.length && xList.matches(':hover');
+    if (frozen) { const had = new Set(xOrder); xOrder = xOrder.concat(jobs.filter((j) => !had.has(j.id)).map((j) => j.id)); }
+    else { xOrder = jobs.map((j) => j.id); xRows.forEach((r, id) => { if (!seen.has(id)) { r.el.remove(); xRows.delete(id); } }); }
+    jobs.forEach((j) => {
       const pct = j.status === 'done' ? 100 : j.size ? Math.min(100, 100 * j.done / j.size) : (j.status === 'running' ? 50 : 0);
       const up = j.dir === 'up', s2s = j.dir === 's2s';
       const at = j.partial && j.size ? T(' à ') + Math.floor(100 * j.done / j.size) + ' %' : '';
@@ -1666,9 +1686,23 @@
       if (j.status === 'running' || j.status === 'pending' || j.status === 'expanding') btn = '<button class="ib" data-cancel="' + j.id + T('" title="Annuler">') + icon('x', 14) + '</button>';
       else if (j.status === 'error' || j.status === 'canceled') btn = '<button class="ib" data-retry="' + j.id + T('" title="Relancer">') + icon('retry', 14) + '</button>';
       const ic = j.status === 'done' ? 'check' : j.status === 'error' ? 'alert' : s2s ? 'swap' : up ? 'upload' : 'download';
-      return '<div class="xrow ' + j.status + '"><span class="xdir">' + icon(ic, 14) + '</span><div class="xname"><b>' + esc(j.name) + '</b><small>' + esc(j.label + (s2s ? T(' : ') : up ? ' ← ' : ' → ') + (j.dst.replace(/[\\/][^\\/]*$/, '') || '/')) + '</small></div><div class="bar"><i style="width:' + pct + '%"></i></div><div class="xstat" title="' + esc(stat) + '">' + esc(stat) + '</div>' + btn + '</div>';
-    }).join('');
+      let r = xRows.get(j.id);
+      if (!r) { r = { el: document.createElement('div'), key: '' }; xRows.set(j.id, r); }
+      if (r.key !== j.status) {
+        r.key = j.status; r.el.className = 'xrow ' + j.status;
+        r.el.innerHTML = '<span class="xdir">' + icon(ic, 14) + '</span><div class="xname"><b>' + esc(j.name) + '</b><small>' + esc(j.label + (s2s ? T(' : ') : up ? ' ← ' : ' → ') + (j.dst.replace(/[\\/][^\\/]*$/, '') || '/')) + '</small></div><div class="bar"><i></i></div><div class="xstat"></div>' + btn;
+      }
+      $('.bar i', r.el).style.width = pct + '%';
+      const st = $('.xstat', r.el); if (st.textContent !== stat) { st.textContent = stat; st.title = stat; }
+    });
+    let at = xList.firstElementChild;
+    xOrder.forEach((id) => { const r = xRows.get(id); if (!r) return; if (r.el === at) at = at.nextElementSibling; else xList.insertBefore(r.el, at); });
   }
+  // Bouton de souris enfoncé dans le panneau : l'affichage attend le relâchement, pour ne pas perdre le clic
+  dock.addEventListener('pointerdown', () => { xHold = true; });
+  const xFree = () => { if (xHold) setTimeout(() => { xHold = false; if (xLate) { xLate = false; renderDockHead(); renderXfer(); } }, 30); };
+  ['pointerup', 'pointercancel', 'blur', 'dragend'].forEach((n) => window.addEventListener(n, xFree));
+  xList.addEventListener('mouseleave', () => renderXfer());
   function renderLogs() {
     if (!S.dock.open || S.dock.tab !== 'log') return;
     const stick = dBody.scrollTop + dBody.clientHeight >= dBody.scrollHeight - 30;
@@ -1688,7 +1722,7 @@
       case 'resume': call('xfer:resume'); break;
       case 'cancel': call('xfer:cancel', 'all'); break;
       case 'retry': call('xfer:retry', 'all'); break;
-      case 'clear': call('xfer:clear'); break;
+      case 'clear': xOrder = []; call('xfer:clear'); break;
       case 'clearlog': S.logs = []; renderLogs(); break;
       case 'xcfg': xferSettings(); break;
       case 'reterm': { const t = tab(); if (t) { killTerm(t); openTermAt(t, t.remote.path); } break; }
@@ -1953,7 +1987,7 @@
   }
 
   window.api.on('log', (l) => { S.logs.push(l); if (S.logs.length > 600) S.logs.splice(0, 100); renderLogs(); });
-  window.api.on('xfer:update', (snap) => { S.xfer = snap; renderDockHead(); renderXfer(); trackXfer(snap); });
+  window.api.on('xfer:update', (snap) => { S.xfer = snap; if (xHold) xLate = true; else { renderDockHead(); renderXfer(); } trackXfer(snap); });
   window.api.on('xfer:done', (d) => {
     if (d.file) statFile(d);
     S.tabs.forEach((t) => {

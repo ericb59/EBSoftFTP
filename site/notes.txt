@@ -1,1 +1,1 @@
-Clic droit sur un site : ses favoris sont proposés, et un clic suffit pour se connecter et ouvrir le dossier. L'icône au début du chemin ouvre la saisie manuelle, bouton Emplacements retiré (tout est dans le menu Source).
+Pause et annulation des transferts fiabilisées : les boutons répondent au premier clic, agissent sur toute la série et restent visibles panneau replié. En pause, « Vider la file » retire tout ce qui attendait.

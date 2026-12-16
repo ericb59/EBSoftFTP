@@ -57,6 +57,8 @@ class TransferManager {
   }
 
   touch() { this.dirty = true; }
+  // Après une action de l'utilisateur, l'interface est prévenue tout de suite.
+  flush() { this.dirty = false; this.emit('xfer:update', this.snapshot()); }
 
   configure(c) {
     this.maxConn = Math.max(1, Math.min(8, Number(c.maxConn) || 3));
@@ -95,10 +97,10 @@ class TransferManager {
   }
 
   snapshot() {
-    const c = { pending: 0, running: 0, done: 0, error: 0, canceled: 0 };
+    const c = { pending: 0, running: 0, done: 0, error: 0, canceled: 0, folders: 0 }; // folders : dossiers à explorer
     let bytesTotal = 0, bytesDone = 0, speed = 0;
     for (const j of this.jobs) {
-      if (j.isDir) continue;
+      if (j.isDir) { if (j.status === 'pending' || j.status === 'expanding') c.folders++; continue; }
       const k = j.status === 'expanding' ? 'running' : j.status;
       c[k] = (c[k] || 0) + 1;
       if (j.status !== 'canceled' && j.status !== 'error') { bytesTotal += j.size; bytesDone += j.status === 'done' ? j.size : j.done; }
@@ -118,7 +120,7 @@ class TransferManager {
   pump() {
     if (this.paused) return;
     for (const job of this.jobs) {
-      if (job.status !== 'pending') continue;
+      if (job.status !== 'pending' || job.stopping) continue;
       const session = this.getSession(job.sessionId);
       const dest = job.dir === 's2s' ? this.getSession(job.dstSessionId) : null;
       if (!session || (job.dir === 's2s' && !dest)) { job.status = 'error'; job.error = T('Session fermée'); this.touch(); continue; }
@@ -156,6 +158,15 @@ class TransferManager {
     }, IDLE_CLOSE_MS);
   }
 
+  // Coupe une connexion pour de bon : retirée de la réserve, elle ne sert plus à aucun fichier et ne peut plus se rouvrir.
+  kill(w) {
+    clearTimeout(w.timer);
+    for (const list of this.workers.values()) { const i = list.indexOf(w); if (i >= 0) list.splice(i, 1); }
+    w.adapter.dead = true;
+    try { w.adapter.abort(); } catch (e) {}
+    try { w.adapter.close(); } catch (e) {}
+  }
+
   async mkdirp(adapter, dir) {
     if (!dir || dir === '/' || (await adapter.exists(dir))) return;
     await this.mkdirp(adapter, px.dirname(dir));
@@ -188,8 +199,13 @@ class TransferManager {
     job.status = 'running'; job.error = null; job.workers = [w, w2].filter(Boolean); job.resumed = false;
     const part = job.dst + '.ebpart';
     const tmp = job.dir === 's2s' ? path.join(os.tmpdir(), 'ebsoftftp-' + process.pid + '-' + job.id) : null;
-    let t0 = Date.now(), base = 0;
+    let t0 = Date.now(), base = 0, stop = null;
+    const check = () => { if (stop) throw new Error(T('Connexion interrompue.')); };
     const onProgress = (bytes) => {
+      if (stop) return;
+      // Reprise seulement si des données sont sûrement arrivées (les tampons en comptent un peu d'avance) :
+      // sinon on compléterait par erreur l'ancienne version du fichier restée sur le serveur.
+      if (bytes - base > 524288) job.partial = true;
       job.done = bytes;
       const dt = (Date.now() - t0) / 1000;
       if (dt > 0.3) job.speed = (bytes - base) / dt;
@@ -202,14 +218,17 @@ class TransferManager {
         if (job.mkdirp) await this.mkdirp(w.adapter, px.dirname(job.dst));
         if (job.partial && job.size) { const rs = await w.adapter.size(job.dst); if (rs > 0 && rs < job.size) start = Math.max(0, rs - margin); }
         if (this.backup && !start && !job.noBackup) await this.backupRemote(job, w.adapter);
+        check();
         base = start; job.resumed = start > 0; job.done = start; t0 = Date.now(); this.touch();
         await w.adapter.put(job.src, job.dst, onProgress, { start, limiter: this.limUp.rate ? this.limUp : null });
       } else if (job.dir === 'down') {
         await fsp.mkdir(path.dirname(job.dst), { recursive: true });
         if (job.size) { try { const st = await fsp.stat(part); if (st.size > 0 && st.size < job.size) start = Math.max(0, st.size - margin); } catch (e) {} }
         if (!start) await fsp.rm(part, { force: true });
+        check();
         base = start; job.resumed = start > 0; job.done = start; t0 = Date.now(); this.touch();
         await w.adapter.get(job.src, part, onProgress, { start, limiter: this.limDown.rate ? this.limDown : null });
+        check();
         await fsp.rename(part, job.dst);
         this.recentDown.set(job.dst, Date.now());
         if (this.recentDown.size > 500) this.recentDown.clear();
@@ -217,33 +236,39 @@ class TransferManager {
         // serveur à serveur : transit par un fichier temporaire sur ce poste
         job.done = 0; this.touch();
         await w.adapter.get(job.src, tmp, (b) => onProgress(b / 2), { limiter: this.limDown.rate ? this.limDown : null });
+        check();
         await w2.adapter.put(tmp, job.dst, (b) => onProgress(job.size / 2 + b / 2), { limiter: this.limUp.rate ? this.limUp : null });
       }
     })();
     work.catch(() => {});
     // Pause et annulation coupent la connexion : on n'attend pas que le protocole le signale.
-    const stopped = new Promise((res) => { job.onStop = res; });
+    const stopped = new Promise((res) => { job.onStop = (r) => { stop = r; res(r); }; });
     try {
       const r = await Promise.race([work, stopped]);
-      if (r === 'paused') {
-        job.status = 'pending'; job.partial = true; job.speed = 0;
-      } else if (r === 'canceled' || job.status === 'canceled') {
-        job.status = 'canceled';
-        if (job.dir === 'down') setTimeout(() => fsp.rm(part, { force: true }).catch(() => {}), 400);
-      } else {
+      if (!stop) {
         job.status = 'done'; job.done = job.size; job.partial = false;
         this.emit('xfer:done', { sessionId: job.dstSessionId || job.sessionId, dir: job.dir === 'down' ? 'down' : 'up', dst: job.dst, file: true, size: job.size, kind: job.dir, label: job.label });
       }
     } catch (e) {
-      if (job.status !== 'canceled') {
-        job.status = 'error'; job.error = e.message; job.partial = true; // le fichier partiel est gardé pour la reprise
+      if (!stop) {
+        job.status = 'error'; job.error = e.message; // le fichier partiel est gardé pour la reprise
         this.log('error', T('Échec du transfert de ') + job.name + T(' : ') + e.message);
       }
     }
+    job.workers = null; job.onStop = null; job.speed = 0;
+    if (stop) {
+      // Le statut est déjà affiché. Le fichier n'est repris qu'une fois l'ancien transfert vraiment terminé.
+      job.stopping = true;
+      if (!job.partial) job.done = 0;
+      this.pump(); // les connexions coupées laissent la place aux fichiers suivants
+      await Promise.race([work.catch(() => {}), new Promise((res) => setTimeout(res, 5000))]);
+      job.stopping = false;
+      if (job.status === 'canceled') { job.partial = false; if (job.dir === 'down') await fsp.rm(part, { force: true }).catch(() => {}); }
+    } else {
+      this.release(job.sessionId, w);
+      if (w2 && w2 !== w) this.release(job.dstSessionId, w2);
+    }
     if (tmp) fsp.rm(tmp, { force: true }).catch(() => {});
-    job.workers = null; job.onStop = null;
-    this.release(job.sessionId, w);
-    if (w2 && w2 !== w) this.release(job.dstSessionId, w2);
     this.touch(); this.pump();
   }
 
@@ -260,6 +285,7 @@ class TransferManager {
       await mk(a, remote);
       const names = await fsp.readdir(local);
       for (const n of names) {
+        if (job.status === 'canceled') return;
         if (skipName(n)) continue;
         const lp = path.join(local, n);
         let st; try { st = await fsp.stat(lp); } catch (e) { continue; }
@@ -273,6 +299,7 @@ class TransferManager {
       if (dest) await mk(dest.adapter, target); else await fsp.mkdir(target, { recursive: true });
       const items = await a.list(remote);
       for (const it of items) {
+        if (job.status === 'canceled') return;
         const rp = px.join(remote, it.name);
         const tp = dest ? px.join(target, it.name) : path.join(target, it.name);
         if (it.type === 'd') { if (!it.link) await walkRemote(rp, tp); }
@@ -290,35 +317,42 @@ class TransferManager {
 
   /* ------------------------------------------------------------ actions */
   stopJob(j, reason) {
-    j.status = reason === 'paused' ? 'running' : 'canceled';
-    for (const w of j.workers || []) { try { w.adapter.abort(); } catch (e) {} }
-    if (j.onStop) j.onStop(reason);
+    j.status = reason === 'paused' ? 'pending' : 'canceled';
+    j.speed = 0;
+    if (j.onStop) j.onStop(reason); // avant la coupure, pour que l'erreur qu'elle provoque soit ignorée
+    for (const w of j.workers || []) this.kill(w);
+  }
+  // Plus rien à transférer : la pause est levée, sinon les prochains envois resteraient bloqués.
+  endPause() {
+    if (this.paused && !this.jobs.some((j) => j.status === 'pending' || j.status === 'running' || j.status === 'expanding')) this.paused = false;
   }
 
   // La pause interrompt les fichiers en cours ; ils reprendront là où ils en étaient.
   pause() {
     this.paused = true;
     for (const j of this.jobs) if (j.status === 'running') this.stopJob(j, 'paused');
-    this.touch();
+    this.endPause(); this.flush();
   }
-  resume() { this.paused = false; this.touch(); this.pump(); }
+  resume() { this.paused = false; this.pump(); this.flush(); }
 
   cancel(id) {
     for (const j of this.jobs) {
       if (id !== 'all' && j.id !== id) continue;
       if (j.status === 'pending' || j.status === 'expanding') {
         j.status = 'canceled';
-        if (j.partial && j.dir === 'down') fsp.rm(j.dst + '.ebpart', { force: true }).catch(() => {});
+        if (j.partial && j.dir === 'down' && !j.stopping) fsp.rm(j.dst + '.ebpart', { force: true }).catch(() => {});
+        if (!j.stopping) j.partial = false;
       } else if (j.status === 'running') this.stopJob(j, 'canceled');
     }
-    this.touch();
+    if (id === 'all') this.jobs = this.jobs.filter((j) => j.status !== 'canceled'); // la file est vidée, pas remplie de lignes « Annulé »
+    this.endPause(); this.flush();
   }
 
   retry(id) {
     for (const j of this.jobs) {
       if ((id === 'all' || j.id === id) && (j.status === 'error' || (id !== 'all' && j.status === 'canceled'))) { j.status = 'pending'; j.error = null; }
     }
-    this.touch(); this.pump();
+    this.pump(); this.flush();
   }
 
   clear() {
@@ -335,7 +369,7 @@ class TransferManager {
     const list = this.workers.get(sessionId) || [];
     for (const w of list) { clearTimeout(w.timer); try { w.adapter.close(); } catch (e) {} }
     this.workers.delete(sessionId);
-    this.touch();
+    this.endPause(); this.touch();
   }
 }
 

@@ -120,6 +120,7 @@ class S3Adapter {
     // certains stockages exigent une longueur même pour un corps vide
     if (!body && (method === 'POST' || method === 'PUT') && headers['content-length'] === undefined) headers['content-length'] = 0;
     const s = this.sign(method, uri, o.query || {}, headers, hash);
+    if (this.dead) return Promise.reject(new Error(T('Connexion interrompue.')));
     return new Promise((res, rej) => {
       const req = this.lib.request({ host: this.host, port: this.port, method, path: s.path, headers: s.headers, agent: this.agent, rejectUnauthorized: !this.cfg.allowSelfSigned, timeout: 30000 });
       this.active.add(req);
