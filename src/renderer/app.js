@@ -282,7 +282,9 @@
     const s = e.target.closest('[data-site]'); if (!s) return;
     e.preventDefault();
     const site = S.sites.find((x) => x.id === s.dataset.site);
+    const favs = S.bookmarks[site.id] || [];
     showMenu(e.clientX, e.clientY, [
+      ...(favs.length ? [{ head: T('Favoris') }, ...favs.map((f) => ({ label: favName(site.id, f) || f, icon: 'star', fn: () => openFav(site, f) })), '-'] : []),
       { label: T('Connecter dans un nouvel onglet'), icon: 'plug', fn: () => connectSite(site) },
       { label: T('Modifier…'), icon: 'edit', fn: () => siteEditor(site) },
       { label: T('Dupliquer'), icon: 'copy', fn: () => { const c = Object.assign({}, site, { id: undefined, name: site.name + T(' (copie)') }); delete c.id; siteEditor(c); } },
@@ -343,13 +345,20 @@
   /* ============================================================= connexion */
   const needsPassword = (s) => (isSsh(s.protocol) ? (s.auth || 'password') === 'password' : (s.protocol !== 'smb' || !!s.user));
 
-  async function connectSite(site) {
+  // Favori choisi depuis la liste des sites : dans l'onglet déjà ouvert s'il y en a un, sinon connexion puis ouverture
+  function openFav(site, path) {
+    const open = S.tabs.find((t) => t.site && t.site.id === site.id && t.session && t.remote);
+    if (!open) return connectSite(site, path);
+    activate(open.id);
+    return load(open.remote, path);
+  }
+  async function connectSite(site, path) {
     let password;
     if (needsPassword(site) && !site.hasPassword) {
       password = await promptBox({ title: T('Mot de passe'), label: (site.user || '') + '@' + site.host, password: true, ok: T('Connecter') });
       if (password === null) return;
     }
-    return openSession({ siteId: site.id, password }, site);
+    return openSession({ siteId: site.id, password }, site, path);
   }
 
   /* Second serveur dans la colonne de gauche. Les copies entre les deux colonnes transitent par ce poste. */
@@ -385,7 +394,8 @@
   }
 
 
-  async function openSession(payload, site) {
+  // path : dossier distant à ouvrir à la place du dossier de départ
+  async function openSession(payload, site, path) {
     const t = { id: uid(), label: site.name || site.host, color: site.color || COLORS[0], site: site.id ? site : null, host: site.host, focus: 'remote', session: null, term: null };
     S.tabs.push(t); activate(t.id);
     try {
@@ -393,11 +403,13 @@
       if (t.dead) { call('session:close', s.id); return; }
       t.session = s;
       t.local = mkPane(t, 'local', 'local', s.localPath || S.lastLocal || S.info.home);
-      t.remote = mkPane(t, 'remote', s.id, twin(t) ? (S.lastLocal2 || vols()) : s.start);
+      t.remote = mkPane(t, 'remote', s.id, twin(t) ? (S.lastLocal2 || vols()) : (path || s.start));
       activate(t.id);
-      load(t.remote).then(() => { if (twin(t) && t.remote.error) { t.remote.error = null; load(t.remote, s.home); } });
+      load(t.remote).then(() => { if (twin(t) && t.remote.error) { t.remote.error = null; load(t.remote, s.home); }
+        // favori supprimé ou devenu inaccessible : on reste connecté, dans le dossier de départ
+        else if (path && t.remote.error) { toast(T('Favori inaccessible : ') + path, 'error'); t.remote.error = null; load(t.remote, s.start); } });
       load(t.local).then(() => { if (t.local.error) { t.local.error = null; load(t.local, S.info.home); } });
-      if (s.protocol === 'ssh') { S.dock.full = true; openTermAt(t, s.start); }
+      if (s.protocol === 'ssh') { S.dock.full = true; openTermAt(t, path || s.start); }
       if (!t.site && !twin(t)) toast(T('Connecté à ') + t.label, 'ok', { label: T('Enregistrer ce site'), fn: () => siteEditor(Object.assign({ name: site.host }, site, { password: undefined })) });
     } catch (e) {
       const i = S.tabs.indexOf(t); if (i >= 0) S.tabs.splice(i, 1);
@@ -405,7 +417,7 @@
       activate(S.active);
       if (e.code === 'HOSTKEY') {
         const r = await confirmBox({ title: T('Empreinte SSH modifiée'), text: e.message, ok: T('Oublier et reconnecter'), danger: true });
-        if (r === 'ok') { await call('sites:forgetHost', site.host, site.port || 22); return openSession(payload, site); }
+        if (r === 'ok') { await call('sites:forgetHost', site.host, site.port || 22); return openSession(payload, site, path); }
       } else fail(e);
     }
   }

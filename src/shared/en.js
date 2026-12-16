@@ -711,5 +711,6 @@
  "Ignorer tous les « .nom »": "Skip every “.name”",
  "Tout envoyer": "Send everything",
  "Fichiers système : .DS_Store, ._nom, .Spotlight-V100, Thumbs.db… Le deuxième choix écarte aussi .htaccess et .env. Un fichier que vous sélectionnez vous-même est toujours envoyé.": "System files: .DS_Store, ._name, .Spotlight-V100, Thumbs.db… The second choice also leaves out .htaccess and .env. A file you select yourself is always sent.",
- "Saisir un chemin": "Type a path"
+ "Saisir un chemin": "Type a path",
+ "Favori inaccessible : ": "Favourite not available: "
 });

@@ -1,1 +1,1 @@
-The icon at the start of the path opens manual path entry, Places button removed (everything is in the Source menu), long menus now scroll, macOS system files left out of uploads.
+Right-click a site to see its favourites: one click connects and opens the folder. The icon at the start of the path opens manual path entry, Places button removed (everything is in the Source menu).

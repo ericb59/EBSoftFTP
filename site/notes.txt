@@ -1,1 +1,1 @@
-L'icône au début du chemin ouvre la saisie manuelle du chemin, bouton Emplacements retiré (tout est dans le menu Source), menus longs qui défilent, fichiers système de macOS écartés des envois.
+Clic droit sur un site : ses favoris sont proposés, et un clic suffit pour se connecter et ouvrir le dossier. L'icône au début du chemin ouvre la saisie manuelle, bouton Emplacements retiré (tout est dans le menu Source).
