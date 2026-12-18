@@ -717,5 +717,11 @@
  "Mettre en pause tous les transferts (les fichiers en cours reprendront où ils en étaient)": "Pause all transfers (files in progress will resume where they stopped)",
  "Pause": "Pause",
  "Vider la file": "Empty queue",
- "Arrêter les fichiers en cours et vider la file d'attente": "Stop files in progress and empty the queue"
+ "Arrêter les fichiers en cours et vider la file d'attente": "Stop files in progress and empty the queue",
+ "Déplacer vers ": "Move to ",
+ "Déjà présent dans ": "Already in ",
+ " : ces éléments sont laissés à leur place.": ": these items are left where they are.",
+ "Déplacer les autres": "Move the others",
+ " éléments déplacés vers ": " items moved to ",
+ " élément déplacé vers ": " item moved to "
 });

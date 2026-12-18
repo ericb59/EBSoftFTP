@@ -98,7 +98,11 @@
       const b = document.createElement('button'); b.className = 'btn sm'; b.textContent = action.label;
       b.onclick = () => { el.remove(); action.fn(); }; el.appendChild(b);
     }
-    $('#toasts').appendChild(el);
+    // En bas, au-dessus du panneau des transferts : en haut, les messages cachaient les boutons des colonnes
+    const box = $('#toasts'), dk = $('#dock');
+    box.style.bottom = (dk && dk.offsetParent ? Math.max(18, innerHeight - dk.getBoundingClientRect().top + 12) : 18) + 'px';
+    el.addEventListener('click', (ev) => { if (!ev.target.closest('button')) el.remove(); }); // un clic ferme le message
+    box.appendChild(el);
     setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 300); }, kind === 'error' ? 7000 : action ? 9000 : 3200);
   }
   const fail = (e) => {
@@ -1407,9 +1411,9 @@
     const pane = paneOf(e.target); const en = pane && entryOf(pane, e.target);
     if (!en) return e.preventDefault();
     if (!pane.sel.has(en.name)) { pane.sel = new Set([en.name]); pane.anchor = en.name; paintSel(pane); }
-    S.drag = { side: pane.side, ents: selected(pane) };
+    S.drag = { side: pane.side, ents: selected(pane), path: pane.path };
     e.dataTransfer.setData('application/x-ebftp', pane.side);
-    e.dataTransfer.effectAllowed = 'copy';
+    e.dataTransfer.effectAllowed = 'copyMove';
   });
   main.addEventListener('dragend', (e) => {
     const d = S.drag; S.drag = null; clearDrop();
@@ -1430,34 +1434,63 @@
   addEventListener('dragenter', () => { dragOutside = false; }, true);
   addEventListener('dragover', () => { dragOutside = false; }, true);
   addEventListener('dragleave', (e) => { if (S.drag && !e.relatedTarget && (e.clientX <= 0 || e.clientY <= 0 || e.clientX >= innerWidth - 1 || e.clientY >= innerHeight - 1)) dragOutside = true; }, true);
+  // Déplace des éléments de la colonne dans un autre dossier du même serveur (ou du même disque)
+  async function moveInto(pane, ents, dest) {
+    let names = new Set();
+    try { names = new Set((await call('fs:list', pane.sid, dest)).map((x) => x.name)); } catch (e) { return fail(e); }
+    const clash = ents.filter((x) => names.has(x.name));
+    if (clash.length) {
+      const r = await confirmBox({ title: T('Déjà présent dans ') + (pbase(dest) || '/'), text: clash.slice(0, 5).map((x) => x.name).join(', ') + (clash.length > 5 ? '…' : '') + T(' : ces éléments sont laissés à leur place.'), ok: T('Déplacer les autres') });
+      if (r !== 'ok') return;
+    }
+    const todo = ents.filter((x) => !names.has(x.name));
+    let n = 0;
+    for (const x of todo) {
+      try { await call('fs:rename', pane.sid, pjoin(pane.path, x.name), pjoin(dest, x.name)); n++; } catch (e) { fail(e); break; }
+    }
+    if (n) toast(n + (n > 1 ? T(' éléments déplacés vers ') : T(' élément déplacé vers ')) + (pbase(dest) || '/'), 'ok');
+    pane.sel.clear(); load(pane, null, true);
+    // l'autre colonne affiche peut-être l'un des deux dossiers
+    const o = pane.side === 'local' ? pane.tab.remote : pane.tab.local;
+    if (o && o.sid === pane.sid && (o.path === dest || o.path === pane.path)) load(o, null, true);
+  }
   function clearDrop() { $$('.pane.drop').forEach((p) => p.classList.remove('drop')); $$('.over').forEach((r) => r.classList.remove('over')); }
   function dropInfo(e) {
     const pane = paneOf(e.target); if (!pane) return null;
     const types = Array.from(e.dataTransfer.types);
     const internal = types.includes('application/x-ebftp') && S.drag;
     const external = !internal && types.includes('Files');
-    if (internal && S.drag.side === pane.side) return null;
     if (external && pane.side !== 'remote') return null;
     if (!internal && !external) return null;
-    const row = e.target.closest('[data-i]'); const en = row && pane.vis[+row.dataset.i];
-    const folder = en && en.type === 'd' ? en : null;
-    return { pane, internal, row: folder ? row : null, dest: folder ? pjoin(pane.path, folder.name) : pane.path };
+    // Cible : un dossier de la liste, ou un dossier du chemin affiché en haut de la colonne
+    const crumb = e.target.closest('.crumb[data-path]');
+    const row = !crumb && e.target.closest('[data-i]'); const en = row && pane.vis[+row.dataset.i];
+    const folder = en && en.type === 'd' && en.name !== '..' ? en : null;
+    const dest = crumb ? crumb.dataset.path : folder ? pjoin(pane.path, folder.name) : pane.path;
+    // Même colonne : déplacement, seulement vers un autre dossier que celui affiché, et jamais dans lui-même
+    const move = internal && S.drag.side === pane.side;
+    if (move) {
+      if (dest === pane.path || S.drag.path !== pane.path) return null;
+      if (S.drag.ents.some((x) => { const p = pjoin(pane.path, x.name); return dest === p || dest.startsWith(p + '/'); })) return null;
+    }
+    return { pane, internal, move, row: crumb || (folder ? row : null), dest };
   }
   main.addEventListener('dragover', (e) => {
     const d = dropInfo(e); if (!d) return;
-    e.preventDefault(); e.dataTransfer.dropEffect = 'copy';
+    e.preventDefault(); e.dataTransfer.dropEffect = d.move ? 'move' : 'copy';
     const el = paneEl(d.pane);
     $$('.over').forEach((r) => { if (r !== d.row) r.classList.remove('over'); });
     if (d.row) d.row.classList.add('over');
     el.classList.add('drop');
-    el.dataset.drop = (d.internal && d.pane.tab.left ? T('Copier vers ') : d.pane.side === 'remote' ? T('Envoyer vers ') : T('Télécharger vers ')) + (pbase(d.dest) || '/');
+    el.dataset.drop = (d.move ? T('Déplacer vers ') : d.internal && d.pane.tab.left ? T('Copier vers ') : d.pane.side === 'remote' ? T('Envoyer vers ') : T('Télécharger vers ')) + (pbase(d.dest) || '/');
   });
   main.addEventListener('dragleave', (e) => { const el = e.target.closest('.pane'); if (el && !el.contains(e.relatedTarget)) clearDrop(); });
   main.addEventListener('drop', (e) => {
     const d = dropInfo(e); clearDrop(); if (!d) return;
     e.preventDefault();
     const t = d.pane.tab;
-    if (d.internal) transfer(t, S.drag.side, S.drag.ents, d.dest);
+    if (d.move) moveInto(d.pane, S.drag.ents, d.dest);
+    else if (d.internal) transfer(t, S.drag.side, S.drag.ents, d.dest);
     else uploadPaths(t, Array.from(e.dataTransfer.files).map((f) => window.api.pathFor(f)).filter(Boolean), d.dest);
     S.drag = null;
   });

@@ -1,1 +1,1 @@
-Reliable pause and cancel for transfers: buttons respond on the first click, act on the whole batch and stay visible when the panel is folded. While paused, “Empty queue” removes everything that was waiting.
+Drag the selection onto a folder, or onto a folder in the path at the top of the column, to move it there. Messages now show at the bottom and no longer hide the Refresh button. Reliable pause and cancel for transfers.
