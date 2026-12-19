@@ -1,7 +1,7 @@
 {
   "name": "ebsoftftp",
   "productName": "EBSoftFTP",
-  "version": "1.0.21",
+  "version": "1.0.22",
   "description": "Client FTP / FTPS / SFTP / SMB pour macOS avec terminal SSH et éditeur intégrés",
   "main": "src/main/main.js",
   "author": "EBSoft",
@@ -89,7 +89,7 @@
       "src/**/*",
       "package.json"
     ],
-    "buildVersion": "21",
+    "buildVersion": "22",
     "dmg": {
       "artifactName": "EBSoftFTP-${version}-mac.dmg",
       "title": "EBSoftFTP ${version}",

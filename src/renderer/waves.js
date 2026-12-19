@@ -81,7 +81,9 @@
     raf = 0;
     if (!on && now > hideAt) return;                      // fondu terminé : on arrête de dessiner
     draw(now);
-    if (!still.matches && !document.hidden) raf = requestAnimationFrame(loop);
+    // Fenêtre de réglages ou autre boîte ouverte : le décor se fige. Animé sous le flou, il faisait par moments
+    // disparaître la boîte pendant qu'on y faisait défiler une liste.
+    if (!still.matches && !document.hidden && !overlay.classList.contains('show')) raf = requestAnimationFrame(loop);
   }
   function kick() { if (!raf) raf = requestAnimationFrame(loop); }
   function check() {
@@ -92,6 +94,8 @@
     if (!on) hideAt = performance.now() + 900;
     kick();
   }
+  const overlay = document.getElementById('overlay');
+  new MutationObserver(kick).observe(overlay, { attributes: true, attributeFilter: ['class'] });
   size();
   window.addEventListener('resize', () => { size(); kick(); });
   document.addEventListener('visibilitychange', kick);

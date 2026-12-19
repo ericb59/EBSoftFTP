@@ -272,7 +272,9 @@ html[data-theme="dark"] .seg button.on { background: #34344a; }
 .logl.ok span { color: var(--ok); } .logl.error span { color: var(--err); } .logl.warn span { color: var(--warn); }
 
 /* --------------------------------------------------------------- modales */
-#overlay { position: fixed; inset: 0; z-index: 50; display: none; align-items: center; justify-content: center; background: color-mix(in srgb, var(--bg-2) 62%, transparent); backdrop-filter: blur(10px) saturate(1.2); }
+#overlay { position: fixed; inset: 0; z-index: 50; display: none; align-items: center; justify-content: center; }
+/* Le voile flouté est un calque à part : une boîte placée dans l'élément flouté disparaissait par moments pendant le défilement de son contenu */
+#overlay::before { content: ""; position: absolute; inset: 0; background: color-mix(in srgb, var(--bg-2) 62%, transparent); -webkit-backdrop-filter: blur(10px) saturate(1.2); backdrop-filter: blur(10px) saturate(1.2); }
 #overlay.show { display: flex; }
 .layer { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
 .layer + .layer { background: color-mix(in srgb, var(--bg-2) 45%, transparent); }
@@ -283,7 +285,7 @@ html[data-theme="dark"] .seg button.on { background: #34344a; }
 .modal-head { display: flex; align-items: center; gap: 12px; padding: 18px 20px 6px; }
 .modal-head h2 { margin: 0; font-size: 17px; letter-spacing: -.3px; font-weight: 700; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .modal-head p { margin: 2px 0 0; color: var(--muted); font-size: 12px; font-weight: 400; }
-.modal-body { padding: 10px 20px 6px; overflow-y: auto; }
+.modal-body { padding: 10px 20px 6px; overflow-y: auto; overscroll-behavior: contain; }
 .modal-body p { color: var(--muted); margin: 4px 0 10px; line-height: 1.5; user-select: text; -webkit-user-select: text; }
 .modal-foot { display: flex; align-items: center; gap: 8px; padding: 14px 20px 18px; }
 .form { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px 10px; }
@@ -558,7 +560,7 @@ html[data-skin="ocre"] :is(.pane, #dock, .wcard:not(.add), .modal, .tab.on) {
   -webkit-backdrop-filter: blur(14px) saturate(1.15); backdrop-filter: blur(14px) saturate(1.15);
   border: 1px solid var(--line);
 }
-html[data-skin="ocre"] .modal { background: rgba(33, 16, 11, .82); }
+html[data-skin="ocre"] .modal { background: rgba(33, 16, 11, .9); -webkit-backdrop-filter: none; backdrop-filter: none; } /* déjà sur le voile flouté */
 html[data-skin="ocre"] #menu { background: rgba(40, 20, 14, .86); border: 1px solid var(--line); }
 html[data-skin="ocre"] .toast { background: #fbe9de; color: #220b05; }
 html[data-skin="ocre"] ::selection { background: rgba(226, 103, 63, .4); }
