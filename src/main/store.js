@@ -12,17 +12,29 @@ class Store {
     this.file = path.join(dir, 'config.json');
     this.safe = safeStorage;
     this.data = { sites: [], knownHosts: {}, prefs: {} };
+    this.stamp = 0;
+    try { fs.mkdirSync(dir, { recursive: true }); } catch (e) {}
+    this.reload();
+  }
+
+  // Relit le fichier. Une autre instance peut l'avoir modifié : l'accès des IA en mode direct (MCP) travaille sans fenêtre.
+  reload() {
     try {
-      fs.mkdirSync(dir, { recursive: true });
       const loaded = JSON.parse(fs.readFileSync(this.file, 'utf8'));
-      this.data = Object.assign(this.data, loaded);
+      this.data = Object.assign({ sites: [], knownHosts: {}, prefs: {} }, loaded);
+      this.stamp = fs.statSync(this.file).mtimeMs;
     } catch (e) { /* premier lancement */ }
+  }
+  // Avant de lire ou de modifier : reprend le fichier s'il a changé sur le disque
+  sync() {
+    try { if (fs.statSync(this.file).mtimeMs !== this.stamp) this.reload(); } catch (e) {}
   }
 
   save() {
     const tmp = this.file + '.tmp';
     fs.writeFileSync(tmp, JSON.stringify(this.data, null, 2), { mode: 0o600 });
     fs.renameSync(tmp, this.file);
+    try { this.stamp = fs.statSync(this.file).mtimeMs; } catch (e) {}
   }
 
   // ---- secrets (API asynchrone de safeStorage : les fonctions synchrones disparaissent avec Electron 46)
@@ -58,10 +70,12 @@ class Store {
   }
 
   listSites() {
+    this.sync();
     return Promise.all(this.data.sites.map((s) => this.publicSite(s)));
   }
 
   async getSiteFull(id) {
+    this.sync();
     const s = this.data.sites.find((x) => x.id === id);
     if (!s) return null;
     const sec = await this.decrypt(s.secret, s);
@@ -71,6 +85,7 @@ class Store {
 
   // password / passphrase : undefined = conserver, '' = effacer
   async saveSite(input) {
+    this.sync();
     const { password, passphrase, hasPassword, hasPassphrase, ...site } = input;
     const found = site.id ? this.data.sites.find((x) => x.id === site.id) : null;
     const sec = found ? await this.decrypt(found.secret, found) : {};
@@ -87,16 +102,18 @@ class Store {
   }
 
   deleteSite(id) {
+    this.sync();
     this.data.sites = this.data.sites.filter((x) => x.id !== id);
     this.save();
   }
 
   // ---- préférences
   getPref(key) { return this.data.prefs[key]; }
-  setPref(key, value) { this.data.prefs[key] = value; this.save(); }
+  setPref(key, value) { this.sync(); this.data.prefs[key] = value; this.save(); }
 
   // ---- empreintes SSH (confiance au premier contact)
   checkHostKey(host, port, fingerprint) {
+    this.sync();
     const k = host + T(':') + port;
     const known = this.data.knownHosts[k];
     if (!known) {

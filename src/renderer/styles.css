@@ -621,3 +621,19 @@ body.has-update .side-foot .ver::after { content: ""; position: absolute; right:
 .crumb.over { background: var(--accent); color: #fff; box-shadow: 0 0 0 2px var(--accent-soft); }
 #toasts { top: auto; bottom: 18px; flex-direction: column-reverse; }
 .toast { cursor: default; }
+
+/* ---- Assistants IA (MCP) */
+.xai { display: inline-block; margin-left: 6px; padding: 1px 5px; border-radius: 5px; background: var(--accent); color: #fff; font: 700 9.5px var(--mono); letter-spacing: .4px; vertical-align: 1px; }
+.mcp-lines { margin: 10px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--card-2); font: 11.5px/1.5 var(--mono); max-height: 36vh; overflow: auto; white-space: pre-wrap; word-break: break-word; user-select: text; }
+.mcp-note { margin-top: 10px; font-size: 11.5px; color: var(--muted); }
+.mcp-cl { margin-bottom: 6px; }
+.mcp-cl .set-val em { font-style: normal; font-weight: 400; color: var(--muted); margin-left: 10px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+.mcp-cl .set-val em.on { color: var(--ok); } .mcp-cl .set-val em.warn { color: var(--warn); } .mcp-cl .set-val em.err, .field small.err { color: var(--err); }
+.mcp-allow > label.check { height: 28px; }
+.mcp-sites { margin-top: 8px; max-height: 150px; overflow-y: auto; border-radius: 10px; background: var(--card-2); padding: 4px 12px; }
+.mcp-sites .check { height: 28px; font-size: 13px; }
+.jrow { display: grid; grid-template-columns: 118px 92px 150px minmax(0, 1fr) 54px; gap: 8px; align-items: center; min-height: 28px; padding: 0 10px; font-size: 12px; }
+.jrow:nth-child(even) { background: var(--line-2); }
+.jrow time, .jrow em { color: var(--muted); font-style: normal; font-size: 11px; } .jrow em { text-align: right; }
+.jrow .ja { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.jrow.err b, .jrow.err .ja { color: var(--err); }

@@ -75,6 +75,12 @@ la clé du dictionnaire `src/shared/en.js` est le texte français lui-même. Un 
 dictionnaire s'affiche en français. La langue suit celle du système (français, sinon anglais) et
 se force dans Réglages → Apparence.
 
+## Assistants IA (MCP)
+
+EBSoftFTP peut être piloté par Claude, ChatGPT / Codex ou tout client MCP : parcourir les sites, comparer, envoyer, télécharger, synchroniser. L'accès est désactivé par défaut et se règle dans Réglages → Assistants IA (MCP), en mode relais (dans la fenêtre, avec confirmation) ou direct (en arrière-plan). Les mots de passe ne sont jamais transmis à l'IA.
+
+Documentation : [docs/MCP.md](docs/MCP.md) · English: [docs/MCP-en.md](docs/MCP-en.md)
+
 ## Licence
 
 MIT, voir [LICENSE](LICENSE). © EBSoft 2026.

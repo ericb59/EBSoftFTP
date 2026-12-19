@@ -1,1 +1,1 @@
-Drag the selection onto a folder, or onto a folder in the path at the top of the column, to move it there. Messages now show at the bottom and no longer hide the Refresh button. Reliable pause and cancel for transfers.
+AI assistants: EBSoftFTP can be driven by Claude, ChatGPT / Codex or any MCP client, to browse, compare, upload and synchronise your sites when you ask. Off by default; set it up in Settings → AI assistants (MCP), in relay mode (in the window, with confirmation) or direct mode (in the background). Your passwords are never passed to the AI.

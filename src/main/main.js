@@ -12,17 +12,27 @@ const px = path.posix;
 const { TransferManager, compareDirs, skipName } = require('./transfers');
 const i18n = require('../shared/i18n');
 const confFile = require('./backup');
+const { createMcp } = require('./mcp');
+const { createClients } = require('./mcp-clients');
+const { readSettings: mcpSettings } = require('./mcp-defs');
 const T = i18n.T;
 
 // Crochets de test, actifs uniquement en développement.
 const DEV = !app.isPackaged;
 let TEST = null;
+const DEFAULT_USERDATA = app.getPath('userData');
+// Accès des IA en mode direct (MCP) : instance sans fenêtre, lancée par le relais mcp-stdio.js ; elle écrit dans ce fichier où la joindre
+const HEADLESS = (process.argv.find((a) => a.startsWith('--mcp-direct=')) || '').slice('--mcp-direct='.length);
+if (HEADLESS && process.platform === 'darwin') { try { app.setActivationPolicy('accessory'); } catch (e) {} try { if (app.dock) app.dock.hide(); } catch (e) {} }
 if (DEV && process.env.EBFTP_USERDATA) app.setPath('userData', process.env.EBFTP_USERDATA);
 if (DEV && process.env.EBFTP_TEST) { try { TEST = JSON.parse(process.env.EBFTP_TEST); } catch (e) {} }
 
 let win = null;
 let store = null;
 let transfers = null;
+let mcp = null;      // accès des IA (voir mcp.js)
+let clients = null;  // déclaration dans Claude, ChatGPT / Codex (voir mcp-clients.js)
+const H = {};        // fonctions des canaux, appelées aussi par les outils MCP
 const sessions = new Map();   // id -> { id, cfg, adapter, label }
 const terminals = new Map();  // id -> { conn, stream }
 const localFs = new LocalAdapter();
@@ -125,6 +135,7 @@ function buildMenu() {
 
 /* ------------------------------------------------------------------ IPC */
 function handle(channel, fn) {
+  H[channel] = fn;
   ipcMain.handle(channel, async (ev, ...args) => {
     try { return { ok: true, value: await fn(...args) }; }
     catch (e) {
@@ -625,6 +636,38 @@ function registerIpc() {
     return id;
   });
   handle('watch:stop', (id) => stopWatch(id));
+
+  /* ------------------------------------------- accès des IA (MCP) : réglages */
+  handle('mcp:get', () => ({ settings: mcp.get(), clients: clients.status(), connected: mcp.clients(), tools: require('./mcp-defs').TOOLS.length }));
+  handle('mcp:set', async (v) => {
+    const s = mcpSettings(v);
+    store.setPref('mcp', s);
+    if (!s.enabled || !s.confirm) mcp.revoke();
+    await mcp.refresh();
+    return s;
+  });
+  handle('mcp:add', async (which) => { await clients.add(String(which)); return clients.status(); });
+  handle('mcp:remove', async (which) => { await clients.remove(String(which)); return clients.status(); });
+  handle('mcp:reply', (id, value) => mcp.reply(Number(id), value));
+  handle('mcp:journal', () => mcp.readJournal(400));
+  handle('mcp:journalClear', () => mcp.clearJournal());
+  handle('mcp:doc', () => shell.openExternal('https://github.com/ericb59/EBSoftFTP/blob/main/docs/' + (i18n.lang === 'fr' ? 'MCP.md' : 'MCP-en.md')));
+}
+
+// Une IA attend une réponse dans la fenêtre : on attire l'attention sans prendre la main
+function attention(title, body) {
+  if (!win || win.isDestroyed()) return;
+  if (win.isMinimized()) win.restore();
+  if (win.isFocused()) return;
+  try { if (process.platform === 'darwin' && app.dock) app.dock.bounce('informational'); else win.flashFrame(true); } catch (e) {}
+  if (!title) return;
+  try {
+    const { Notification } = require('electron');
+    if (!Notification.isSupported()) return;
+    const n = new Notification({ title: String(title), body: String(body || ''), silent: false });
+    n.on('click', () => { if (win && !win.isDestroyed()) { win.show(); win.focus(); } });
+    n.show();
+  } catch (e) {}
 }
 
 function stopWatch(id) {
@@ -662,16 +705,28 @@ app.whenReady().then(() => {
   if (theme === 'light' || theme === 'dark') nativeTheme.themeSource = theme;
   transfers = new TransferManager({ backupRoot: path.join(app.getPath('userData'), 'sauvegardes'), getSession: (id) => sessions.get(id), log, emit: (ch, p) => emit(ch, ch === 'xfer:done' && p.dir === 'down' ? Object.assign({}, p, { dst: vout(p.dst) }) : p) });
   transfers.configure(store.getPref('xfer') || {});
-  fsp.rm(path.join(app.getPath('userData'), 'edition'), { recursive: true, force: true }).catch(() => {});
+  if (!HEADLESS) fsp.rm(path.join(app.getPath('userData'), 'edition'), { recursive: true, force: true }).catch(() => {});
   registerIpc();
+  let BUILD = { version: app.getVersion() };
+  try { BUILD = Object.assign(BUILD, JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'build.json'), 'utf8'))); } catch (e) {}
+  clients = createClients({ appPath: app.getAppPath(), userData: app.getPath('userData'), defaultUserData: DEFAULT_USERDATA, dev: DEV });
+  mcp = createMcp({ H, store, sessions, transfers, adapterFor, emit, log, ctx, watchers, build: BUILD, userData: app.getPath('userData'), headless: HEADLESS,
+    getWin: () => (win && !win.isDestroyed() ? win : null), attention, quit: () => app.quit() });
+  mcp.refresh();
+  if (HEADLESS) {
+    // sans fenêtre : l'instance vit tant que le relais est connecté ; si personne ne vient, elle s'arrête
+    setTimeout(() => { if (!mcp.clients()) app.quit(); }, 60000);
+    return;
+  }
   buildMenu();
   createWindow();
   nativeTheme.on('updated', () => { emit('theme', { dark: nativeTheme.shouldUseDarkColors }); if (WIN && win) try { win.setTitleBarOverlay(overlayColors()); } catch (e) {} });
-  app.on('activate', () => { if (!win) createWindow(); });
+  app.on('activate', () => { if (!win && !HEADLESS) createWindow(); });
 });
 
 app.on('window-all-closed', () => app.quit());
 app.on('before-quit', () => {
+  if (mcp) mcp.stop();
   for (const s of sessions.values()) { try { transfers.closeSession(s.id); cleanupSession(s.id); s.adapter.close(); } catch (e) {} }
   for (const id of [...terminals.keys()]) closeTerminal(id);
 });

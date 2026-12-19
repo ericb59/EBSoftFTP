@@ -416,6 +416,7 @@
       if (s.protocol === 'ssh') { S.dock.full = true; openTermAt(t, path || s.start); }
       if (!t.site && !twin(t)) toast(T('Connecté à ') + t.label, 'ok', { label: T('Enregistrer ce site'), fn: () => siteEditor(Object.assign({ name: site.host }, site, { password: undefined })) });
     } catch (e) {
+      S.connErr = (e && e.message) || ''; // rapporté à l'IA qui a demandé la connexion (MCP)
       const i = S.tabs.indexOf(t); if (i >= 0) S.tabs.splice(i, 1);
       if (S.active === t.id) S.active = (S.tabs[S.tabs.length - 1] || { id: null }).id;
       activate(S.active);
@@ -974,6 +975,7 @@
       T('<div class="field"><label>Éditeur externe</label><div class="set-row"><span class="set-val" data-ext>') + extLabel() + T('</span><button type="button" class="btn sm" data-pickext>Choisir…</button><button type="button" class="btn sm ghost" data-noext>Par défaut</button></div><small>Utilisé par « Ouvrir dans… » ; chaque enregistrement est renvoyé sur le serveur.</small></div></div>') +
       (S.info.win ? '' : T('<h3 class="set-h">Autorisations macOS</h3><div class="form"><div class="field"><div class="set-row"><span class="set-val">Accès au Bureau, Documents, disques externes…</span><button type="button" class="btn sm" data-perms>Autoriser…</button></div></div></div>')) +
       '<h3 class="set-h">' + T('Sauvegarde') + '</h3><div class="form"><div class="field"><div class="set-row"><span class="set-val">' + T('Sites et favoris, pour une sauvegarde ou un autre poste') + '</span><button type="button" class="btn sm" data-export>' + T('Exporter…') + '</button><button type="button" class="btn sm" data-import>' + T('Importer…') + '</button></div></div></div>' +
+      '<h3 class="set-h">' + T('Assistants IA (MCP)') + '</h3><div class="form" data-mcp></div>' +
       T('<h3 class="set-h">Transferts</h3><div class="form">') +
       T('<div class="field"><label>Connexions simultanées par serveur</label>') + seg('maxConn', [1, 2, 3, 4, 5, 6, 8].map((n) => [n, String(n)]), c.maxConn) + T('<small>Certains hébergeurs limitent le nombre de connexions FTP : réduisez si des transferts sont refusés.</small></div>') +
       T('<div class="field s3"><label>Limite d\'envoi (Ko/s)</label><input class="in mono" data-k="limitUp" inputmode="numeric" value="') + (c.limitUp || '') + T('" placeholder="illimité"></div>') +
@@ -984,6 +986,7 @@
       T('<h3 class="set-h">Fin de transfert</h3><div class="form"><div class="field">') + chk('sound', T('Jouer un son')) + '</div><div class="field">' + chk('anim', T('Animation de confettis')) + '</div><div class="field">' + chk('notify', T('Notification système si la fenêtre n\'est pas au premier plan')) + '</div>' +
       T('<div class="field"><button type="button" class="btn sm" data-tryfx>Essayer</button></div></div>') +
       T('</div><div class="modal-foot"><span class="sp"></span><button class="btn" data-x>Annuler</button><button class="btn primary" data-ok>Appliquer</button></div></div>'), () => popLayer(layer));
+    mcpSection($('[data-mcp]', layer));
     layer.addEventListener('change', (e) => { if (e.target.dataset.hidden !== undefined) st.hidden = e.target.checked; if (e.target.dataset.flag) st[e.target.dataset.flag] = e.target.checked; });
     layer.addEventListener('click', async (e) => {
       const sb = e.target.closest('[data-seg] button');
@@ -1723,7 +1726,7 @@
       if (!r) { r = { el: document.createElement('div'), key: '' }; xRows.set(j.id, r); }
       if (r.key !== j.status) {
         r.key = j.status; r.el.className = 'xrow ' + j.status;
-        r.el.innerHTML = '<span class="xdir">' + icon(ic, 14) + '</span><div class="xname"><b>' + esc(j.name) + '</b><small>' + esc(j.label + (s2s ? T(' : ') : up ? ' ← ' : ' → ') + (j.dst.replace(/[\\/][^\\/]*$/, '') || '/')) + '</small></div><div class="bar"><i></i></div><div class="xstat"></div>' + btn;
+        r.el.innerHTML = '<span class="xdir">' + icon(ic, 14) + '</span><div class="xname"><b>' + esc(j.name) + (j.ai ? '<span class="xai" title="' + esc(T('Demandé par ') + j.ai) + '">' + T('IA') + '</span>' : '') + '</b><small>' + esc(j.label + (s2s ? T(' : ') : up ? ' ← ' : ' → ') + (j.dst.replace(/[\\/][^\\/]*$/, '') || '/')) + '</small></div><div class="bar"><i></i></div><div class="xstat"></div>' + btn;
       }
       $('.bar i', r.el).style.width = pct + '%';
       const st = $('.xstat', r.el); if (st.textContent !== stat) { st.textContent = stat; st.title = stat; }
@@ -2038,6 +2041,122 @@
     S.tabs.forEach((t) => { if (t.session && t.session.id === d.sid && pdir(d.path) === t.remote.path) refreshSoon(t.remote); if (t.left && t.left.session.id === d.sid && pdir(d.path) === t.local.path) refreshSoon(t.local); });
   });
   window.api.on('theme', (d) => { sysDark = d.dark; applyTheme(); });
+
+  /* ================================================= assistants IA (MCP) */
+  // Section des réglages. Elle s'applique tout de suite : relier une IA puis oublier « Appliquer » ne servirait à rien.
+  async function mcpSection(box) {
+    let m;
+    try { m = await call('mcp:get'); } catch (e) { box.innerHTML = '<div class="field"><small>' + esc(e.message) + '</small></div>'; return; }
+    const s = m.settings;
+    const save = async () => { try { Object.assign(s, await call('mcp:set', s)); } catch (e) { fail(e); } };
+    const ck = (k, label, on) => '<label class="check"><input type="checkbox" data-mk="' + k + '"' + (on ? ' checked' : '') + '>' + esc(label) + '</label>';
+    const NAMES = { claude: 'Claude', code: 'Claude Code', codex: 'ChatGPT · Codex' };
+    const row = (key) => {
+      const c = m.clients[key], off = m.clients.blocked ? ' disabled' : '';
+      const state = c.error ? '<em class="err">' + esc(c.error) + '</em>' : c.added ? (c.current ? '<em class="on">' + T('relié') + '</em>' : '<em class="warn">' + T('à mettre à jour') + '</em>') : '<em>' + (c.found ? T('non relié') : T('non détecté sur ce poste')) + '</em>';
+      let b = '';
+      if (key === 'code' && !c.cli) b = '<button type="button" class="btn sm" data-mcopy="code">' + T('Copier la commande') + '</button>';
+      else if (c.added && c.current) b = '<button type="button" class="btn sm ghost" data-mdel="' + key + '">' + T('Retirer') + '</button>';
+      else b = '<button type="button" class="btn sm" data-madd="' + key + '"' + off + '>' + (c.added ? T('Mettre à jour') : T('Ajouter')) + '</button>' + (c.added ? '<button type="button" class="btn sm ghost" data-mdel="' + key + '">' + T('Retirer') + '</button>' : '');
+      return '<div class="set-row mcp-cl"><span class="set-val">' + NAMES[key] + state + '</span>' + b + '</div>';
+    };
+    const draw = () => {
+      let h = '<div class="field">' + ck('enabled', T('Autoriser les assistants IA à utiliser EBSoftFTP'), s.enabled) +
+        '<small>' + T('Avec le protocole MCP, une IA comme Claude ou ChatGPT peut parcourir vos sites, comparer, envoyer et télécharger des fichiers à votre demande. Elle désigne un site par son nom et ne reçoit jamais vos mots de passe. Ces réglages s\'appliquent tout de suite.') + '</small></div>';
+      if (s.enabled) {
+        const relay = s.mode !== 'direct';
+        h += '<div class="field"><label>' + T('Mode') + '</label><div class="seg" data-mseg="mode">' + [['relay', T('Relais : dans cette fenêtre')], ['direct', T('Direct : en arrière-plan')]].map((o) => '<button type="button" data-v="' + o[0] + '" class="' + (s.mode === o[0] ? 'on' : '') + '">' + o[1] + '</button>').join('') + '</div><small>' +
+          (relay ? T('EBSoftFTP doit être ouvert. Le site s\'ouvre dans un onglet, les transferts de l\'IA s\'affichent en bas avec la marque « IA » et vous pouvez les arrêter.') : T('L\'IA travaille sans cette fenêtre, même quand EBSoftFTP est fermé. Rien ne s\'affiche ici et EBSoftFTP ne demande aucune confirmation : seul le journal garde la trace de ce qui a été fait.')) + '</small></div>';
+        if (relay) h += '<div class="field">' + ck('confirm', T('Me demander confirmation avant chaque modification'), s.confirm) + '</div>';
+        h += '<div class="field mcp-allow"><label>' + T('L\'IA peut') + '</label>' + ck('a.write', T('Modifier : envoyer, télécharger, écrire, renommer, synchroniser'), s.allow.write) + ck('a.delete', T('Supprimer des fichiers et des dossiers'), s.allow.delete) +
+          ck('a.ssh', T('Exécuter des commandes SSH sur les serveurs'), s.allow.ssh) + ck('a.sites', T('Créer, modifier et supprimer les sites et les favoris'), s.allow.sites) + ck('a.local', T('Lire et modifier directement les fichiers de ce poste'), s.allow.local) +
+          '<small>' + T('La lecture (parcourir, lire, comparer) est toujours permise sur les sites ouverts à l\'IA.') + '</small></div>';
+        const some = Array.isArray(s.sites);
+        h += '<div class="field"><label>' + T('Sites ouverts à l\'IA') + '</label><div class="seg" data-mseg="sites">' + [['all', T('Tous les sites')], ['some', T('Seulement ceux que je choisis')]].map((o) => '<button type="button" data-v="' + o[0] + '" class="' + ((o[0] === 'some') === some ? 'on' : '') + '">' + o[1] + '</button>').join('') + '</div>' +
+          (some ? '<div class="mcp-sites">' + (S.sites.length ? S.sites.map((x) => '<label class="check"><input type="checkbox" data-msite="' + esc(x.id) + '"' + (s.sites.includes(x.id) ? ' checked' : '') + '>' + esc(x.name || x.host) + '</label>').join('') : '<small>' + T('Aucun site enregistré.') + '</small>') + '</div>' : '') + '</div>';
+        h += '<div class="field"><label>' + T('Relier une IA à EBSoftFTP') + '</label>' + row('claude') + row('code') + row('codex') +
+          (m.clients.blocked ? '<small class="err">' + esc(m.clients.blocked) + '</small>' : '<small>' + T('Après un ajout, quittez puis rouvrez l\'application d\'IA pour qu\'elle voie EBSoftFTP. Pour un autre client MCP, copiez la configuration.') + '</small>') + '</div>';
+      }
+      h += '<div class="field"><div class="set-row">' + (s.enabled ? '<button type="button" class="btn sm" data-mcopy="json">' + T('Copier la configuration') + '</button>' : '') + '<span class="sp"></span><button type="button" class="btn sm" data-mjournal>' + T('Journal des actions…') + '</button><button type="button" class="btn sm" data-mdoc>' + T('Documentation') + '</button></div></div>';
+      box.innerHTML = h;
+    };
+    box.addEventListener('change', async (e) => {
+      const el = e.target;
+      if (el.dataset.mk) { const k = el.dataset.mk; if (k.indexOf('a.') === 0) s.allow[k.slice(2)] = el.checked; else s[k] = el.checked; await save(); draw(); }
+      else if (el.dataset.msite) { const set = new Set(Array.isArray(s.sites) ? s.sites : []); if (el.checked) set.add(el.dataset.msite); else set.delete(el.dataset.msite); s.sites = [...set]; await save(); }
+    });
+    box.addEventListener('click', async (e) => {
+      const sb = e.target.closest('[data-mseg] button');
+      if (sb) {
+        if (sb.parentNode.dataset.mseg === 'mode') s.mode = sb.dataset.v;
+        else s.sites = sb.dataset.v === 'all' ? 'all' : (Array.isArray(s.sites) ? s.sites : S.sites.map((x) => x.id));
+        await save(); return draw();
+      }
+      const add = e.target.closest('[data-madd]'), del = e.target.closest('[data-mdel]'), cp = e.target.closest('[data-mcopy]');
+      try {
+        if (add) { m.clients = await call('mcp:add', add.dataset.madd); draw(); toast(T('EBSoftFTP est relié à ') + NAMES[add.dataset.madd] + T('. Quittez puis rouvrez cette application pour qu\'elle le voie.'), 'ok'); }
+        else if (del) { m.clients = await call('mcp:remove', del.dataset.mdel); draw(); toast(T('EBSoftFTP est retiré de ') + NAMES[del.dataset.mdel], 'ok'); }
+        else if (cp) { await navigator.clipboard.writeText(cp.dataset.mcopy === 'code' ? m.clients.code.manual : m.clients.json); toast(cp.dataset.mcopy === 'code' ? T('Commande copiée : collez-la dans un terminal') : T('Configuration copiée'), 'ok'); }
+        else if (e.target.closest('[data-mjournal]')) mcpJournal();
+        else if (e.target.closest('[data-mdoc]')) await call('mcp:doc');
+      } catch (x) { fail(x); }
+    });
+    draw();
+  }
+  async function mcpJournal() {
+    const rows = await call('mcp:journal').catch(() => []);
+    const args = (r) => Object.keys(r.args || {}).map((k) => k + '=' + (typeof r.args[k] === 'string' ? r.args[k] : JSON.stringify(r.args[k]))).join('  ');
+    const layer = pushLayer('<div class="modal wide"><div class="modal-head"><h2>' + T('Journal des actions des IA') + '</h2><button class="ib" data-x>' + icon('x') + '</button></div><div class="modal-body"><div class="sync-list mcp-journal">' +
+      (rows.length ? rows.map((r) => '<div class="jrow' + (r.ok ? '' : ' err') + '"><time>' + new Date(r.time).toLocaleString(LOC, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }) + '</time><b>' + esc(r.client) + '</b><span class="mono">' + esc(r.tool) + '</span><span class="ja" title="' + esc(args(r) + (r.error ? ' — ' + r.error : '')) + '">' + esc(r.error ? r.error : args(r)) + '</span><em>' + (r.mode === 'direct' ? T('direct') : T('relais')) + '</em></div>').join('')
+        : '<div class="pane-msg" style="position:static;height:120px">' + T('Aucune action d\'IA pour l\'instant.') + '</div>') +
+      '</div><p style="margin-top:10px;font-size:11.5px">' + T('Chaque appel d\'une IA est noté ici, sans mot de passe ni contenu de fichier. Les lignes en rouge ont été refusées ou ont échoué.') + '</p></div><div class="modal-foot"><button class="btn ghost" data-clear>' + T('Effacer le journal') + '</button><span class="sp"></span><button class="btn primary" data-x>' + T('Fermer') + '</button></div></div>', () => popLayer(layer));
+    layer.addEventListener('click', async (e) => {
+      if (e.target.closest('[data-x]')) return popLayer(layer);
+      if (e.target.closest('[data-clear]')) { await call('mcp:journalClear').catch(fail); popLayer(layer); toast(T('Journal effacé'), 'ok'); }
+    });
+  }
+  /* Demandes venues d'une IA en mode relais (voir main/mcp.js) */
+  const mcpAsk = new Map();
+  const mcpPanes = (sid) => { const out = []; S.tabs.forEach((t) => { if (!t.session) return; if (t.remote && t.remote.sid === sid) out.push(t.remote); if (t.local && t.local.sid === sid) out.push(t.local); }); return out; };
+  window.api.on('mcp:confirm', (q) => {
+    const done = (v) => { mcpAsk.delete(q.id); popLayer(layer); call('mcp:reply', q.id, v).catch(() => {}); };
+    const layer = pushLayer('<div class="modal small mcp-ask"><div class="modal-head"><h2>' + esc(q.client) + T(' demande votre accord') + '</h2></div><div class="modal-body"><p><b>' + esc(q.title) + '</b></p><pre class="mcp-lines">' + esc((q.lines || []).join('\n')) + '</pre>' +
+      '<p class="mcp-note">' + T('Cette action est demandée par une IA reliée à EBSoftFTP. Sans réponse dans les 3 minutes, elle est refusée.') + '</p></div>' +
+      '<div class="modal-foot"><button class="btn ghost" data-v="always">' + T('Autoriser pendant ') + q.minutes + ' min</button><span class="sp"></span><button class="btn" data-v="">' + T('Refuser') + '</button><button class="btn ' + (q.danger ? 'danger' : 'primary') + '" data-v="ok">' + T('Autoriser') + '</button></div></div>', () => done(null));
+    layer.addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (b) done(b.dataset.v || null); });
+    mcpAsk.set(q.id, layer);
+    const no = $('[data-v=""]', layer); no.tabIndex = 0; no.focus(); // Entrée ne doit pas valider par mégarde
+  });
+  window.api.on('mcp:cancel', (id) => { const l = mcpAsk.get(id); if (l) { mcpAsk.delete(id); popLayer(l); } });
+  window.api.on('mcp:open', async (q) => {
+    const answer = (v) => call('mcp:reply', q.id, v).catch(() => {});
+    try {
+      S.sites = await call('sites:list');
+      const site = S.sites.find((x) => x.id === q.siteId);
+      if (!site) return answer({ error: 'Site not found.' });
+      const find = () => S.tabs.find((t) => t.site && t.site.id === site.id && t.session && !twin(t));
+      if (!find()) { S.connErr = ''; await connectSite(site); }
+      const t = find();
+      answer(t ? { id: t.session.id } : { error: S.connErr || 'Connection cancelled in EBSoftFTP.' });
+    } catch (e) { answer({ error: e.message }); }
+  });
+  window.api.on('mcp:closeTab', (q) => { const t = S.tabs.find((x) => x.session && x.session.id === q.sid); if (t) closeTab(t.id); call('mcp:reply', q.id, true).catch(() => {}); });
+  window.api.on('mcp:show', (q) => {
+    const t = S.tabs.find((x) => x.session && x.session.id === q.sid);
+    if (!t) return call('mcp:reply', q.id, { error: 'No tab shows this site.' }).catch(() => {});
+    activate(t.id); load(t.remote, q.path);
+    call('mcp:reply', q.id, {}).catch(() => {});
+  });
+  window.api.on('mcp:changed', (d) => mcpPanes(d.sid).forEach((p) => { if (p.path === d.dir) refreshSoon(p); }));
+  window.api.on('mcp:sites', async () => { try { S.sites = await call('sites:list'); renderSidebar(); } catch (e) {} });
+  window.api.on('mcp:prefs', (d) => {
+    if (d.bookmarks) S.bookmarks = d.bookmarks;
+    if (d.favNames) S.favNames = d.favNames;
+    if (d.xfer) S.xcfg = Object.assign(S.xcfg, d.xfer);
+    renderSidebar(); const t = tab(); if (t && t.session) renderMain();
+  });
+  window.api.on('mcp:xfer', () => { if (!S.dock.open || S.dock.tab !== 'xfer') openDock('xfer'); });
+
   window.api.on('menu', doCmd);
 
   function doCmd(cmd) {

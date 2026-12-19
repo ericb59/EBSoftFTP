@@ -80,20 +80,24 @@ class TransferManager {
       id: this.nextId++, sessionId, dir, src: it.src, dst: it.dst, dstSessionId: it.dstSessionId || null,
       name: (dir === 'up' ? path.basename(it.src) : px.basename(it.src)),
       isDir: !!it.isDir, size: it.size || 0, done: 0, speed: 0, mkdirp: !!it.mkdirp, noBackup: !!it.noBackup,
-      status: 'pending', error: null, label: it.label || '', partial: false, resumed: false
+      status: 'pending', error: null, label: it.label || '', partial: false, resumed: false,
+      ai: it.ai || '', root: it.root || 0 // ai : demandé par une IA (MCP) ; root : dossier d'origine
     };
   }
 
   enqueue(sessionId, dir, items) {
     const s = this.getSession(sessionId);
     let label = s ? s.label : '';
+    const ids = [];
     for (const it of items) {
       if (dir === 's2s') { const d = this.getSession(it.dstSessionId); label = (s ? s.label : '') + ' → ' + (d ? d.label : ''); }
       // un fichier déjà en attente pour la même destination n'est pas ajouté deux fois
       if (this.jobs.some((j) => j.status === 'pending' && j.sessionId === sessionId && j.dir === dir && j.src === it.src && j.dst === it.dst)) continue;
-      this.jobs.push(this.makeJob(sessionId, dir, Object.assign({ label }, it)));
+      const job = this.makeJob(sessionId, dir, Object.assign({ label }, it));
+      this.jobs.push(job); ids.push(job.id);
     }
     this.touch(); this.pump();
+    return ids;
   }
 
   snapshot() {
@@ -112,7 +116,7 @@ class TransferManager {
       else if (j.status === 'pending') { if (pending.length < 200) pending.push(j); }
       else if (!j.isDir) finished.push(j);
     }
-    const plain = (j) => ({ id: j.id, dir: j.dir, name: j.name, dst: j.dst, size: j.size, done: j.done, speed: j.speed, status: j.status, error: j.error, label: j.label, isDir: j.isDir, partial: j.partial, resumed: j.resumed });
+    const plain = (j) => ({ id: j.id, dir: j.dir, name: j.name, dst: j.dst, size: j.size, done: j.done, speed: j.speed, status: j.status, error: j.error, label: j.label, isDir: j.isDir, partial: j.partial, resumed: j.resumed, ai: j.ai || '' });
     return { paused: this.paused, counts: c, bytesTotal, bytesDone, speed, jobs: active.concat(pending, finished.slice(-100).reverse()).map(plain) };
   }
 
@@ -276,7 +280,7 @@ class TransferManager {
   async expand(job, session, dest) {
     job.status = 'expanding'; this.touch();
     const children = [];
-    const add = (it) => children.push(this.makeJob(job.sessionId, job.dir, Object.assign({ label: job.label, dstSessionId: job.dstSessionId }, it)));
+    const add = (it) => children.push(this.makeJob(job.sessionId, job.dir, Object.assign({ label: job.label, dstSessionId: job.dstSessionId, ai: job.ai, root: job.root || job.id }, it)));
     const a = session.adapter;
     const mk = async (adapter, dir) => { try { await adapter.mkdir(dir); } catch (e) { if (!(await adapter.exists(dir))) throw e; } };
 
